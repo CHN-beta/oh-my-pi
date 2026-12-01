@@ -44,8 +44,8 @@ Follow this exact layout:
 1. [Immediate next action]
 </output>
 
-{{#if additionalFocus}}
+{% if additionalFocus %}
 <instruction>
 Extra focus: {{additionalFocus}}
 </instruction>
-{{/if}}
+{% endif %}

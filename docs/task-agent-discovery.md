@@ -41,7 +41,7 @@ Parsing comes from frontmatter via `parseAgentFields()` (`src/discovery/helpers.
 - `output` is passed through as opaque schema data
 - `read-summarize: false` (normalized to `readSummarize`) disables structural summaries for the subagent's `read` tool — `runSubprocess` applies a `read.summarize.enabled: false` override on the child's isolated settings (`src/task/executor.ts`). `scout` ships with it disabled. When absent, the child inherits the parent's read-summary setting.
 - `model` accepts one selector, CSV, or an array. Entries are tried in order after role aliases are expanded.
-- `thinking-level` / `thinking` selects the agent's configured effort. When `task.enableEffort` (default `false`) exposes it, a task item's coarse `effort` (`lo`, `med`, `hi`) takes precedence at launch, except for a [user-tagged model agent](#effort-level-suffix) whose tag names a level. OMP maps that hint to the selected model's lowest, middle, or highest supported effort, then clamps it to `task.maxEffort` (default `max`). The ceiling is carried across retry-fallback model switches. If the selected model has no supported effort at or below the ceiling, the spawn fails; models without a controllable effort surface instead fall back to their normal selector.
+- `thinking-level` / `thinking` selects the agent's configured effort. When `task.enableEffort` (default `false`) exposes it, a task item's coarse `effort` (`lo`, `med`, `hi`) takes precedence at launch, except for a [user-tagged model agent](#effort-level-suffix) whose tag names a level and a [per-call `model`](#per-call-model) with an explicit `:level`. OMP maps that hint to the selected model's lowest, middle, or highest supported effort, then clamps it to `task.maxEffort` (default `max`). The ceiling is carried across retry-fallback model switches. If the selected model has no supported effort at or below the ceiling, the spawn fails; models without a controllable effort surface instead fall back to their normal selector.
 - `blocking: true` makes the parent wait for that agent even when async task execution is enabled
 - `structured: true` keeps structured results for that agent while `task.structured` (default `false`) is off: its task spawns get the `yield` tool and resolve their output schema exactly as with `task.structured: true` (see [structured-output precedence](#model-and-structured-output-precedence)). With `task.structured` on, the field changes nothing; `false` or absent follows the setting. The caller-side `outputSchema`/`schemaMode` task parameters stay hidden while the setting is off. The decision is made from the resolved agent in `resolveEffectiveSubagentPolicy()`, so plan-mode spawns keep it, and cold revival restores `yield` from the child's persisted tool list.
 - `autoloadSkills` names skills from the parent session to inject before the first child prompt; unknown names are ignored
@@ -122,42 +122,23 @@ Session definitions are appended after discovered agents, so an existing agent w
 
 After dispatch, press `Alt+A` to open [Agent Hub](./agent-hub.md). Its live roster shows each task agent's status, current activity, model, age, and usage. Select an agent to read its transcript and steer it directly; parked agents can be revived from the same view. Enable `tui.mouse` to click live task cards and jump-list rows instead, or watch the pinned `Subagents` block above the editor.
 
-### `vibe_spawn` slot routing
+### `vibe_spawn` tier routing
 
-`vibe_spawn`'s `cli` names a domain slot, and each slot resolves the agent definition of the same name through normal discovery — project `.omp/agents`, user `~/.omp/agent/agents`, extension/plugin roots, session agents, then bundled (`resolveVibeWorkerAgent` in `src/vibe/runtime.ts`). The fork ships no bundled `doc`/`code`/`debug`/`design`/`math`/`exec` definitions, so define them:
+`vibe_spawn` maps `fast` to bundled `sonic` and `good` to bundled `task`. Both resolve through `task.agentModelOverrides` before their bundled agent model defaults (`src/vibe/runtime.ts`, `src/task/agents.ts`).
 
-```text
-~/.omp/agent/agents/doc.md    # model: <writing / research model>
-~/.omp/agent/agents/code.md   # model: <coding model>
-~/.omp/agent/agents/debug.md  # model: <debugging / audit model>
-~/.omp/agent/agents/design.md # model: <architecture / UI design model>
-~/.omp/agent/agents/math.md   # model: <reasoning / math model>
-~/.omp/agent/agents/exec.md   # model: <fast operational-execution model>
-```
-
-Each definition carries its own model, prompt, tool list and spawn policy, so the six slots are independent specializations rather than a fixed tier pair. `task.agentModelOverrides.<agent>` still wins over the definition's `model:`; route through roles by keeping aliases there and concrete selectors only in `modelRoles`:
+Route these tiers through roles by keeping aliases in `task.agentModelOverrides` and concrete selectors only in `modelRoles`:
 
 ```yaml
 task:
-  agentModelOverrides:
-    doc: "@doc_worker"
-    code: "@code_worker"
-    debug: "@debug_worker"
-    design: "@design_worker"
-    math: "@math_worker"
-    exec: "@exec_worker"
+   agentModelOverrides:
+      sonic: "@fast_worker"
+      task: "@good_worker"
 modelRoles:
-  doc_worker: google/gemini-3.8-flash:high
-  code_worker: deepseek/deepseek-flash
-  debug_worker: google/gemini-4-argon:high
-  design_worker: google/gemini-4-argon:high
-  math_worker: google/gemini-4-argon:high
-  exec_worker: deepseek/deepseek-flash
+   fast_worker: openai/gpt-5-mini
+   good_worker: openai/gpt-5.4:high
 ```
 
-A missing definition fails the spawn with both config paths and the searched directories in the error.
-
-`vibe_spawn` and `vibe_send` accept optional `model` (any selector the resolver understands, including `model:level`) and `thinkingLevel` (`off`/`minimal`/`low`/`medium`/`high`/`xhigh`). They override the slot definition, `task.agentModelOverrides` and any `:level` suffix for this and every later turn. `vibe_send` applies a new thinking level to a live worker immediately and switches an idle worker's model through `setModelTemporary`; on a streaming worker the model switch waits for the next turn. A spawn's overrides are persisted with the lifecycle event so a resumed worker keeps them.
+The `vibe_spawn` `cli` remains `fast` or `good`; update `modelRoles` to change the worker model.
 
 ## Bundled agents
 
@@ -178,7 +159,7 @@ Because bundled parsing uses `level: "fatal"`, unrecoverable YAML errors or inva
 
 ## Filesystem and plugin discovery
 
-`discoverAgents(cwd, home, extensionRoots?)` (`src/task/discovery.ts`) merges agents from OMP-native roots, OMP extension packages, and Claude marketplace plugin roots before appending bundled definitions. Direct cross-harness roots such as `.claude/agents`, `.codex/agents`, and `.gemini/agents` are intentionally skipped — their frontmatter schema is not the OMP task-agent contract (`TASK_AGENT_CONFIG_SOURCE = ".omp"` filters the native config-dir lists).
+`discoverAgents(cwd, home, extensionRoots?)` (`src/task/discovery.ts`) merges agents from OMP-native roots, OMP extension packages, and Claude marketplace plugin roots before appending bundled definitions. Direct cross-harness roots such as `.claude/agents`, and `.codex/agents` are intentionally skipped — their frontmatter schema is not the OMP task-agent contract (`TASK_AGENT_CONFIG_SOURCE = ".omp"` filters the native config-dir lists).
 
 ### Discovery inputs and precedence
 
@@ -189,7 +170,7 @@ Because bundled parsing uses `level: "fatal"`, unrecoverable YAML errors or inva
    - the session's effective `extensions:` array, in its configured order
    - installed npm/link plugins
      Project and user `extensions:` arrays are not concatenated: settings use array-replacement precedence. Session overlays/runtime overrides and the configured array's project/user provenance are preserved. In `explicit-only` mode (`--no-extensions` or SDK `disableExtensionDiscovery`), only explicit roots contribute this package surface; file entrypoints have no `agents/` subdirectory to scan.
-4. Claude marketplace plugin roots (`listClaudePluginRoots(home, cwd)`) with `agents/` subdirs — only when `isProviderEnabled("claude-plugins")`; project-scope plugins sort before user-scope. User-scope roots additionally require the `claude-plugins` or `claude` user source to be enabled (`isUserSourceEnabled`: normally via `enabledProviders`, e.g. `["claude-plugins"]`; `claude` is also enabled implicitly when `CLAUDE_CONFIG_DIR` is set), except roots whose origin is not the foreign `~/.claude/plugins` tree (omp's own installs with `origin: "omp"` and `--plugin-dir` roots) — mirroring the skills path's exemption.
+4. Marketplace plugin roots (`listClaudePluginRoots(home, cwd)`: OMP marketplace installs, the project plugin registry, and `--plugin-dir` roots) with `agents/` subdirs — only when `isProviderEnabled("claude-plugins")`; project-scope plugins sort before user-scope. Claude Code's own `~/.claude/plugins` registry is not read.
 5. Bundled agents (`loadBundledAgents()`)
 
 The OMP extension-package surface is disabled when the `omp-plugins` capability provider is disabled. Marketplace roots are excluded from `listOmpExtensionRoots` and enter only through the separately gated Claude-plugin path.
@@ -260,21 +241,23 @@ For task dispatch, model precedence is:
 2. the agent frontmatter's prioritized `model` list
 3. the parent's active model, then its configured/default model fallback
 
-A call's per-call `model` (task item / flat call, eval `agent()` / `workpool()`; see below) replaces steps 1-3 whenever it is supplied: it overrides the settings override, the agent frontmatter and the parent's model. Role aliases in every source are expanded through `modelRoles`. Host callers (SDK `runStructuredSubagent({ model })`, `omp cleanse --model`) supply an ungated model as well.
+A call's per-call `model` (task item / flat call, eval `agent()` / `workpool()`; see below) replaces steps 2 and 3 when it is approved. It is a conflict error, rather than outranking anything, for an agent with a step-1 entry or a mention agent whose tag names a level. Role aliases in steps 1 and 2 are expanded through `modelRoles`. Host callers (SDK `runStructuredSubagent({ model })`, `omp cleanse --model`) supply an ungated model ahead of the settings override.
 
-### Per-call `model` and `thinkingLevel`
+### Per-call `model`
 
-A model-facing call may always pick its own model: `task` items and flat calls, eval `agent()` and `workpool()`, and the vibe tools. `task.perCallModel` and `task.perCallModelAllow` are deprecated and ignored; there is no approval, role-grant, frontmatter-grant or allowlist check, and an agent's `task.agentModelOverrides` entry never conflicts with the caller's choice — the caller wins.
+`task.perCallModel` decides where a model-facing call may pick its model:
 
-A `model` accepts any selector the model resolver understands: one exact `provider/model-id[@upstream][:level]`, a bare model id, a role alias (`@smol`, `@review`, a legacy `pi/<role>`), or a glob. The optional `@upstream` pin is supported by aggregators and is part of the model identity. The optional `:level` names a supported thinking level; an explicit `thinkingLevel` (task/vibe) outranks it. A blank or whitespace-only `model` (or `[]`) counts as omitted, so the agent's configured model applies.
+| Value           | Behavior                                                                                                                                                                                                    |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `off` (default) | A task item, flat call, `agent()` or `workpool()` that passes `model` fails preflight. The task schema does not advertise the field, but a sent one still reaches preflight; an empty task `model` (`""`) counts as omitted. |
+| `eval`          | Accepted by eval `agent()` and `workpool()` only; task items behave as `off`. Use it to route a specialist (e.g. a pinned `reviewer`) from a script while ordinary delegation keeps its configured routing. |
+| `on`            | Accepted everywhere.                                                                                                                                                                                        |
 
-The selector is resolved against the available chat models. An unresolvable selector or a non-chat model fails the call before dispatch instead of silently substituting another model. Because resolution is not exact-only, retry fallback and context promotion remain available to the child.
+Only the operator's layers can turn it on: a project's `task.perCallModel` can lower the mode (`on` → `eval` → `off`) but never raise it.
 
-A caller's `model` and `thinkingLevel` are never bounded by `task.maxEffort`. That ceiling applies only to the coarse `effort` hint (`lo`/`med`/`hi`).
+A `model` that is empty or whitespace, or an empty array, counts as omitted for every per-call selector: a task item, flat call, `agent()` or `workpool()` uses the agent's configured model instead of failing the gate.
 
-The paragraphs below describe the removed approval/grant system and no longer apply.
-
-A per-call `model` was exactly one `provider/model-id[@upstream][:level]` (for example `anthropic/claude-sonnet-4-5:high`). The optional `@upstream` pin is supported only by aggregators and is part of the model identity: pinned and unpinned routes are different models for approval. The optional `:level` is clamped to a level the model supports, still bounded by `task.maxEffort`; a literal catalog id wins over splitting a level-shaped suffix. Role aliases (including `@default` and a legacy `pi/<role>` naming a built-in or configured custom role), arrays, comma lists, globs and partial ids fail preflight; when `task.perCallModel` refuses the call, that error is reported first. It is matched literally against the available chat models; there is no fuzzy resolution, and a non-chat model is rejected with that reason.
+A per-call `model` is exactly one `provider/model-id[@upstream][:level]` (for example `anthropic/claude-sonnet-4-5:high`). The optional `@upstream` pin is supported only by aggregators and is part of the model identity: pinned and unpinned routes are different models for approval. The optional `:level` is clamped to a level the model supports, still bounded by `task.maxEffort`; a literal catalog id wins over splitting a level-shaped suffix. An explicit `:level` also wins over the same item's coarse `effort` hint; without one, or with `:auto`, the hint picks the level. Role aliases (including `@default` and a legacy `pi/<role>` naming a built-in or configured custom role), arrays, comma lists, globs and partial ids fail preflight; when `task.perCallModel` refuses the call, that error is reported first. It is matched literally against the available chat models; there is no fuzzy resolution, and a non-chat model is rejected with that reason.
 
 The model must be one the operator already routes to:
 
@@ -292,7 +275,7 @@ How grant values match:
 
 Catalog membership, credentials, built-in role defaults and saved transcripts grant nothing. `task.perCallModelAllow`, when set, narrows the result: each trimmed entry is compared literally to the model's canonical `provider/id[@upstream]` (no resolution, `:level` split, glob or bare id), and the model must be granted and listed. A project's list narrows it further: the model must be listed by both, so a project list, including an empty one, never replaces the operator's.
 
-Grants come from the operator's settings or an SDK host's settings instance; a plain `Settings.overlay()` created by a host is its own authority, including its roles and allowlist. Project settings (`.omp/config.yml`, `.omp/settings.json`, `.claude/settings.json` and the other project providers) and settings overlays derived for subagents never grant and defer to the operator's authority; they can only narrow it through `task.perCallModel`, `task.perCallModelAllow` and `task.disabledAgents`. The agent can write a repository's files, and settings are reloaded before every spawn, so a role written there mid-session would otherwise approve its own model. Role and allowlist edits apply live, so removing a role stops it granting.
+Grants come from the operator's settings or an SDK host's settings instance; a plain `Settings.overlay()` created by a host is its own authority, including its roles and allowlist. Project settings (`.omp/config.yml`, `.omp/settings.json`) and settings overlays derived for subagents never grant and defer to the operator's authority; they can only narrow it through `task.perCallModel`, `task.perCallModelAllow` and `task.disabledAgents`. The agent can write a repository's files, and settings are reloaded before every spawn, so a role written there mid-session would otherwise approve its own model. Role and allowlist edits apply live, so removing a role stops it granting.
 
 The operator's own files stay trusted: the global config, `--config` files and user-level agent files grant as written, and anything able to edit them can change grants like any other setting. The gate covers only calls that pass `model`; a call without it routes through `task.agentModelOverrides`, agent frontmatter and `modelRoles`, project layers included, as before.
 
@@ -404,7 +387,7 @@ If denied: `Cannot spawn '...'. Allowed: ...`.
 
 ### Recursion-depth gating
 
-`task.maxRecursionDepth` defaults to `2`; a negative value disables the cap. The shared policy rejects a spawn when the current task depth has already reached the cap. When a child reaches the cap, `runSubprocess` also removes `task` from its tool list and sets its spawn policy empty.
+`task.maxRecursionDepth` defaults to `1`; a negative value disables the cap. Depth counts from the top-level session (depth `0`), so `0` removes `task` from the top-level session and disables subagents entirely, while `1` allows one generation of subagents that cannot nest. The shared policy rejects a spawn when the current task depth has already reached the cap. When a child reaches the cap, `runSubprocess` also removes `task` from its tool list and sets its spawn policy empty.
 
 For an explicit agent tool list, `runSubprocess` auto-adds `task` when `spawns` is declared and depth permits it. The legacy `exec` entry expands to `bash` plus `eval` when an eval backend is available. A list containing `task` or `bash` also gains `wait` unless the parent requires an exact restricted tool list; tool construction still omits `wait` when there is no async, IRC, or service wake source. Outbound peer messaging requires `write` in the child tool list and IRC enabled; inbound steering does not.
 

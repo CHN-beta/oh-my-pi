@@ -1,17 +1,17 @@
 Plan approved.
-{{#if contextPreserved}}
-- Prior context remains valid; the plan below takes precedence wherever it differs from earlier exploration.
-{{/if}}
+{% if contextPreserved %}
+- History usable; the plan below authoritative if it conflicts with earlier exploration.
+{% endif %}
 
 <instruction>
-The full plan is included inline below, with a persistent copy at `{{planFilePath}}` (identical content).
-Carry out the plan sequentially with full tool access; MUST verify each step prior to starting the next.
-NEVER re-read `{{planFilePath}}` so long as the inline plan remains intact; keep the path solely for subagent handoff and recovery.
-{{#has tools "todo"}}
-Prior to starting: set up todo tracking via `todo`.
-Upon finishing each step: update `todo` right away.
-Should `todo` error: correct the arguments and retry before proceeding.
-{{/has}}
+Full plan inlined below; durable copy at `{{planFilePath}}` (identical content).
+Execute plan step-by-step with full tool access; MUST verify each step before next.
+NEVER re-read `{{planFilePath}}` while the inline plan is intact; the path is for subagent handoff and recovery only.
+{% if "todo" in tools %}
+Before execution: initialize todo tracking with `todo`.
+After each completed step: immediately update `todo`.
+If `todo` fails: fix payload; retry before continuing.
+{% endif %}
 </instruction>
 
 <plan path="{{planFilePath}}">
@@ -19,7 +19,7 @@ Should `todo` error: correct the arguments and retry before proceeding.
 </plan>
 
 <critical>
-If the inline plan is truncated, expired, or lost: NEVER halt; read `{{planFilePath}}`.
-If reading fails: state the exact path and error; NEVER speculate.
-MUST keep going until finished.
+Inline plan compressed, expired, or unrecoverable: NEVER stop; read `{{planFilePath}}`.
+Read failure: report exact path and error; NEVER guess.
+MUST continue until complete.
 </critical>

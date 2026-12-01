@@ -1,5 +1,5 @@
-{{#if budgetStop}}
-{{#if structured}}
+{% if budgetStop %}
+{% if structured %}
 <system-reminder>
 Request budget exceeded; active turn halted → mandatory wrap-up. MUST invoke `yield` IMMEDIATELY with the best final report from finished work.
 
@@ -7,14 +7,14 @@ Request budget exceeded; active turn halted → mandatory wrap-up. MUST invoke `
 - NEVER invoke any other tool or continue working on the task.
 - Terminal `yield` only: place the report in `data` with `type` omitted.
 </system-reminder>
-{{else}}
+{% else %}
 <system-reminder>
 Request budget exceeded; active turn halted → mandatory wrap-up. Tools are disabled. Respond IMMEDIATELY with the best final report from finished work; this message becomes your output.
 
 - Summarize all findings and deliverables achieved so far; flag unfinished parts as incomplete rather than exploring further.
 </system-reminder>
-{{/if}}
-{{else}}
+{% endif %}
+{% else %}
 <system-reminder>
 Your previous turn emitted no tool call → session went idle. Reminder {{retryCount}} of {{maxRetries}}.
 
@@ -28,4 +28,4 @@ Default to option 1 unless the task is finished, genuinely blocked, or ready to 
 
 NEVER finish this turn with plain text alone.
 </system-reminder>
-{{/if}}
+{% endif %}

@@ -1,19 +1,19 @@
 <system-notice id="prelude-extension">
-Available `eval` prelude globals updated. Only changes are shown below; any prelude not mentioned remains unchanged.
-{{#if added.length}}
-Added to JS/Python `eval`{{#if canRead}}; `read` the linked documentation prior to first use{{#if anyFirstCall}} unless marked{{/if}}{{/if}}:
-{{#each added}}
-- `{{name}}`{{#if summary}}: {{summary}}{{/if}}{{#if firstCall}} (no `read` needed first: the guide follows its first call's result){{/if}}{{#if ../canRead}} → `help://eval/{{name}}`{{/if}}
-{{/each}}
-{{/if}}
-{{#if removed.length}}
-Removed from scope; invocations will error:
-{{#each removed}}
-- `{{this}}`
-{{/each}}
-{{/if}}
-{{#each sections}}
+`eval` prelude globals changed. This lists only what changed; any prelude not named here is unaffected.
+{% if added %}
+Now available in JS/Python `eval`{% if canRead %}; `read` the linked docs before first use{% if anyFirstCall %} unless marked{% endif %}{% endif %}:
+{% for addition in added %}
+- `{{ addition.name }}`{% if addition.summary %}: {{ addition.summary }}{% endif %}{% if addition.firstCall %} (no `read` needed first: the guide follows its first call's result){% endif %}{% if canRead %} → `help://eval/{{ addition.name }}`{% endif %}
+{% endfor %}
+{% endif %}
+{% if removed %}
+No longer available; calls fail:
+{% for removal in removed %}
+- `{{ removal }}`
+{% endfor %}
+{% endif %}
+{% for section in sections %}
 
-{{this}}
-{{/each}}
+{{ section }}
+{% endfor %}
 </system-notice>

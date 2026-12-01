@@ -1,1 +1,1 @@
-Managed process {{name}} {{state}} {{#if hasExitCode}}returning exit code {{exitCode}}{{else}}with no exit code{{/if}}.
+Supervised process {{ name }} {{ state }} {% if exitCode is defined %}with exit code {{ exitCode }}{% else %}without an exit code{% endif %}.

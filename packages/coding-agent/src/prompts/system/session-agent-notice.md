@@ -1,15 +1,15 @@
 <system-notice id="session-agents">
-User-tagged model agents updated. These `m<N>` aliases are valid `agent` names for `task` and eval `agent()`/`workpool()`, each locked to the model tagged by the user; spawn an alias solely when the user mentions it. Only changes are listed below; any unmentioned alias stays the same.
-{{#if added.length}}
-Added:
-{{#each added}}
-- `{{name}}`: {{description}}
-{{/each}}
-{{/if}}
-{{#if removed.length}}
-Removed; calls will fail:
-{{#each removed}}
-- `{{this}}`
-{{/each}}
-{{/if}}
+User-tagged model agents changed. These `m<N>` pseudonyms are the `agent` names accepted by `task` and eval `agent()`/`workpool()`, each pinned to the model the user tagged; spawn one only when the user names it. This lists only what changed; any pseudonym not named here is unaffected.
+{% if added %}
+Now available:
+{% for item in added %}
+- `{{ item.name }}`: {{ item.description }}
+{% endfor %}
+{% endif %}
+{% if removed %}
+No longer available; calls fail:
+{% for item in removed %}
+- `{{ item }}`
+{% endfor %}
+{% endif %}
 </system-notice>

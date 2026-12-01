@@ -1,5 +1,5 @@
-The user included an image labeled `[Image #{{index}}]` {{#if askAnswer}}in their ask answer{{else}}in their message{{/if}}.
+The user attached an image as `[Image #{{index}}]` {% if askAnswer %}to their ask answer{% else %}in their visible message{% endif %}.
 
-File path: `{{path}}`
+Source path: `{{path}}`
 
-That attached image is saved at this local disk path. Reference this path directly in file tools (e.g. `read {{path}}`) whenever you need the raw file to examine, copy, or upload it.
+The attached image is stored in this file on disk. Use the source path directly with file tools (for example `read {{path}}`) when you need the file itself — to inspect, copy, or upload it.

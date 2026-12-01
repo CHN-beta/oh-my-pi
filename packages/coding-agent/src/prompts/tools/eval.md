@@ -1,98 +1,98 @@
-One cell per call; top-level state persists, including across compaction.{{#if spawns}} Subagents have separate kernels.{{/if}}
-A cell without `timeout` stops after {{timeoutDefault}}s{{#if timeoutRaisable}}; pass a larger `timeout` for slow subprocesses, network calls or large scans{{/if}}.
-{{#if spawns}}
-{{#if eagerDelegation}}
-When processing 2+ independent items, prefer a named `workpool()`; results deliver automatically.
-{{#if waitTool}}
-If blocked, exit `eval` and call `wait`.
-{{/if}}
-{{/if}}
-{{/if}}
-{{#if py}}
-Python: standard Python subprocess rather than IPython (no `get_ipython()`, `obj?`, or `%matplotlib`).
-Magics such as `%pip`, `%load`, `%time`, and `!cmd` are translated to Python.
-Top-level `await` is supported; calling `asyncio.run(…)` fails.
-{{/if}}
-{{#if js}}JS: Bun runtime (`Bun.file`, `Bun.write`, `Bun.$`); top-level `await` and `return` are supported.{{/if}}
-If a step fails, re-run only that step; earlier statements may already have executed.
-Printing an image{{#if py}} or figure{{/if}} attaches it to the response.
+One cell per call; top-level state persists, including across compaction.{% if spawns %} Subagents have separate kernels.{% endif %}
+A cell without `timeout` stops after {{timeoutDefault}}s{% if timeoutRaisable %}; pass a larger `timeout` for slow subprocesses, network calls or large scans{% endif %}.
+{% if spawns %}
+{% if eagerDelegation %}
+For 2+ independent items, use a named `workpool()`; results auto-deliver.
+{% if waitTool %}
+If blocked, leave `eval` and call `wait`.
+{% endif %}
+{% endif %}
+{% endif %}
+{% if py %}
+Python: plain Python subprocess, not IPython (no `get_ipython()`, `obj?`, or %matplotlib).
+Magics like %pip, %load, %time and `!cmd` are rewritten to Python.
+Top-level `await` works; `asyncio.run(…)` fails.
+{% endif %}
+{% if js %}JS: Bun (Bun.file, Bun.write, Bun.$); top-level `await`/`return` work.{% endif %}
+On error, retry only the failed step; earlier steps may have taken effect.
+Printing an image{% if py %} or figure{% endif %} attaches it.
 
 <prelude>
-{{#ifAll py js}}
-Python helpers accept keyword arguments; JS helpers accept identical parameters (camelCase) either positionally or in ONE trailing options object.
-Async helpers are marked with `await`; others run synchronously.
+{% if py and js %}
+Python helpers take kwargs; JS helpers take the same parameters (camelCase) as positional args or ONE trailing options object.
+`await` marks async helpers; the rest are sync.
 ```
 print(value, ...)  log(message)  phase(title)  env(key?, value?)
 read(path, offset?, limit?)  write(path, content)  output(*ids, format?, query?, offset?, limit?); JS: await read(…)  await write(…)  await output(…)
-wait(handles, timeout?=None, raise_errors?=True); JS: await wait(…) — barrier for agents/completions returning ordered results; raise_errors=False preserves failures
-await tool.<name>(args) — invoke a session tool with its parameter object `args`
-sh(command, cwd?, timeout?); JS: await sh(…) or await sh`cmd ${arg}` — embedded bash engine; runs synchronously to completion (never backgrounded)
+wait(handles, timeout?=None, raise_errors?=True); JS: await wait(…) — agent/completion barrier, ordered results; raise_errors=False retains failures
+await tool.<name>(args) — session tool; `args` is its parameter object
+sh(command, timeout?); JS: await sh(…) or await sh`cmd ${arg}` — embedded bash engine, runs to completion (never backgrounded)
   returns stdout+stderr; non-zero exit raises ShellError (.exit_code/.exitCode, .output)
-  JS template interpolations are shell-escaped; defaults to session cwd unless cwd is specified
+  JS interpolations are shell-quoted; each call starts in the session cwd
 ```
-{{else}}
-Async helpers are marked with `await`; others run synchronously.
-{{#if py}}
-Python (keyword arguments):
+{% else %}
+`await` marks async helpers; the rest are sync.
+{% if py %}
+Python (kwargs):
 ```py
 print(value, ...)  log(message)  phase(title)  env(key?, value?)
 read(path, offset?, limit?)  write(path, content)  output(*ids, format?, query?, offset?, limit?)
-wait(handles, timeout?=None, raise_errors?=True) — barrier for agents/completions returning ordered results; `raise_errors=False` preserves failures.
-await tool.<name>(args) — invoke a session tool with its parameter object `args`
-sh(command, cwd?, timeout?) — embedded bash engine; runs synchronously to completion (never backgrounded)
-  returns stdout+stderr; non-zero exit raises ShellError (`.exit_code`, `.output`); defaults to session cwd unless `cwd` is specified
+wait(handles, timeout?=None, raise_errors?=True) — agent/completion barrier, ordered results; `raise_errors=False` retains failures.
+await tool.<name>(args) — session tool; `args` is its parameter object
+sh(command, timeout?) — embedded bash engine, runs to completion (never backgrounded)
+  returns stdout+stderr; non-zero exit raises ShellError (`.exit_code`, `.output`); each call starts in the session cwd
 ```
-{{/if}}
-{{#if js}}
-JS (positional arguments or ONE trailing options object):
+{% endif %}
+{% if js %}
+JS (positional args or ONE trailing options object):
 ```js
 print(value, ...)  log(message)  phase(title)  env(key?, value?)
 await read(path, offset?, limit?)  await write(path, content)  await output(...ids, { format?, query?, offset?, limit? })
-await wait(handles, { timeout?, raiseErrors? }) — barrier for agents/completions returning ordered results; `raiseErrors: false` preserves failures.
-await tool.<name>(args) — invoke a session tool with its parameter object `args`
-await sh(command, { cwd?, timeout? })  await sh`cmd ${arg}` — embedded bash engine; runs synchronously to completion (never backgrounded)
+await wait(handles, { timeout?, raiseErrors? }) — agent/completion barrier, ordered results; `raiseErrors: false` retains failures.
+await tool.<name>(args) — session tool; `args` is its parameter object
+await sh(command, { timeout? })  await sh`cmd ${arg}` — embedded bash engine, runs to completion (never backgrounded)
   resolves to stdout+stderr; non-zero exit throws ShellError (`.exitCode`, `.output`)
-  template interpolations are shell-escaped; defaults to session cwd unless `cwd` is specified
+  interpolations are shell-quoted; each call starts in the session cwd
 ```
-{{/if}}
-{{/ifAll}}
-{{#if toolNames}}Available session tools: {{#each toolNames}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}.{{/if}}
+{% endif %}
+{% endif %}
+{% if toolNames %}Session tool names: {% for toolName in toolNames sep ", " %}{{ toolName }}{% endfor %}.{% endif %}
 </prelude>
 
-{{#if inlineTopics}}
-{{{inlineTopics}}}
-{{else}}
+{% if inlineTopics %}
+{% slot inlineTopics %}
+{% else %}
 <namespaces>
 More globals; `read` the linked docs before first use:
-- `judge`, `{{#if py}}judge_batch{{else}}judgeBatch{{/if}}`, `completion`: classification, bulk judgment, model calls → help://eval/judge
-- `%load`{{#if py}}, `%pip`{{/if}}{{#if js}}, `%bun add`{{/if}}, `budget`{{#if evalTools}}, `@tool`/`tool(fn)`{{/if}}: setup, installs, utilities → help://eval/helpers
-{{#if spawns}}
+- `judge`, {% if py and js %}`judge_batch` (Py) / `judgeBatch` (JS){% else %}{% if py %}`judge_batch`{% else %}`judgeBatch`{% endif %}{% endif %}, `completion`: classification, bulk judgment, model calls → help://eval/judge
+- `%load`{% if py %}, `%pip`{% endif %}{% if js %}, `%bun add`{% endif %}, `budget`{% if evalTools %}, `@tool`/`tool(fn)`{% endif %}: setup, installs, utilities → help://eval/helpers
+{% if spawns %}
 - `agent`, `workpool`: background subagents, DAG waves → help://eval/agents
-{{/if}}
-{{#each preludes}}
-- `{{name}}`{{#if summary}}: {{summary}}{{/if}} → help://eval/{{name}}
-{{/each}}
-{{#if firstCallPreludes}}
+{% endif %}
+{% for prelude in preludes %}
+- `{{ prelude.name }}`{% if prelude.summary %}: {{ prelude.summary }}{% endif %} → help://eval/{{ prelude.name }}
+{% endfor %}
+{% if firstCallPreludes %}
 No `read` needed before first use; the guide follows the first call's result (full reference linked):
-{{#each firstCallPreludes}}
-- `{{name}}`{{#if summary}}: {{summary}}{{/if}} → `help://eval/{{name}}`
-{{/each}}
-{{/if}}
+{% for firstCallPrelude in firstCallPreludes %}
+- `{{ firstCallPrelude.name }}`{% if firstCallPrelude.summary %}: {{ firstCallPrelude.summary }}{% endif %} → `help://eval/{{ firstCallPrelude.name }}`
+{% endfor %}
+{% endif %}
 </namespaces>
-{{#each inlinePreludes}}
+{% for inlinePrelude in inlinePreludes %}
 
-<{{name}}>
-Global `{{name}}` (full docs inline, no `read` required):
-{{{documentation}}}
-</{{name}}>
-{{/each}}
-{{/if}}
+<{{ inlinePrelude.name }}>
+Global `{{ inlinePrelude.name }}`, documented here in full (no `read` needed):
+{{ inlinePrelude.documentation }}
+</{{ inlinePrelude.name }}>
+{% endfor %}
+{% endif %}
 
 <critical>
-NEVER re-run setup that already succeeded. A kernel-loss notice means you must reload setup.
+NEVER repeat successful setup. Kernel-loss notice means reload setup.
 </critical>
 
-{{#if autoBackgroundEnabled}}
-Long-running cells may move to background and deliver results later while keeping the kernel busy.
-`timeout: 0` removes the cell deadline, not the foreground wait threshold.
-{{/if}}
+{% if autoBackgroundEnabled %}
+Long cells may auto-background and deliver later; the kernel stays busy.
+`timeout: 0` disables the cell deadline, not the foreground wait.
+{% endif %}

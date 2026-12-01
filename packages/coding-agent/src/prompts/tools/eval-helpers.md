@@ -1,35 +1,35 @@
 <setup>
-Shared setup: place code in a file and execute `%load <path>` inside a standalone `code` cell.
-- Supports quoted paths and `local://`; script source is not echoed back.
-- Loaded definitions stay in memory; re-run `%load` after modifying the file.
-{{#if py}}
-Install missing Python packages via `%pip install <distribution>` (for example, `PIL` is provided by `pillow`).
-{{/if}}
-{{#if js}}
-Install missing JS packages via `%bun add <pkg>` into a managed per-project environment; `%environment project` switches to project dependencies.
-{{#unless autoProvision}}
-Auto-provisioning is off: use an existing environment or `%environment project`.
-{{/unless}}
-{{/if}}
-Percent magics require standalone cells. Package installation keeps existing kernel state; re-run only the step that failed.
+Reusable setup: write a script, run `%load <path>` in a standalone `code` cell.
+- Quoted paths and `local://` work; source is not echoed.
+- Definitions persist; edited files require another `%load`.
+{% if py %}
+Missing Python dependency: `%pip install <distribution>` (e.g. `PIL` comes from `pillow`).
+{% endif %}
+{% if js %}
+Missing JS dependency: `%bun add <pkg>` installs into a managed per-project environment; `%environment project` selects project dependencies.
+{% if not autoProvision %}
+Automatic provisioning disabled: use an existing environment or `%environment project`.
+{% endif %}
+{% endif %}
+Percent commands are standalone cells. Install preserves kernel state; retry only the failed step.
 </setup>
 ```
 budget →
-{{#if py}}
+{% if py %}
   budget.total, budget.spent(), budget.remaining()
-{{/if}}
-{{#if js}}
-  {{#if py}}JS: {{/if}}await budget.total(), await budget.spent(), await budget.remaining()
-{{/if}}
-  Soft limit +Nk advisory; +Nk! hard cap.
-{{#if evalTools}}
-{{#if py}}
+{% endif %}
+{% if js %}
+  {% if py %}JS: {% endif %}await budget.total(), await budget.spent(), await budget.remaining()
+{% endif %}
+  Ceiling +Nk advisory; +Nk! hard.
+{% if evalTools %}
+{% if py %}
 @tool / tool(fn, name=None, description=None)
-{{/if}}
-{{#if js}}
-{{#if py}}JS: {{/if}}tool(fn, { name?, description?, parameters? })
-{{/if}}
-  → tool hosted in the kernel{{#if py}} (schema derived from type annotations){{/if}}.
-  Reference its name in task `tools`{{#if spawns}}, `agent(tools=…)`, or `workpool(tools=…)`{{/if}}; manage with `tool.defined()` and `tool.undefine(name)`.
-{{/if}}
+{% endif %}
+{% if js %}
+{% if py %}JS: {% endif %}tool(fn, { name?, description?, parameters? })
+{% endif %}
+  → kernel-hosted tool{% if py %} (schema inferred from type hints){% endif %}.
+  Pass its name in task item `tools`{% if spawns %}, `agent(tools=…)`, or `workpool(tools=…)`{% endif %}; `tool.defined()`, `tool.undefine(name)`.
+{% endif %}
 ```

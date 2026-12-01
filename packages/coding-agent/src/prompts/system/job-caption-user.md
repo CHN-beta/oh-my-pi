@@ -1,12 +1,12 @@
 <job>
-{{#if intent}}
-Launch reason: {{intent}}
-{{/if}}
-{{#if timeoutSec}}
-Terminated after: {{timeoutSec}}s
-{{else}}
-Timeout: unlimited
-{{/if}}
+{% if intent %}
+Why it was started: {{intent}}
+{% endif %}
+{% if timeoutSec %}
+Killed after: {{timeoutSec}}s
+{% else %}
+Timeout: none
+{% endif %}
 Command:
 ```
 {{command}}

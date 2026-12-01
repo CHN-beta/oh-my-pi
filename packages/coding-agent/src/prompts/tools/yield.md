@@ -1,21 +1,19 @@
-{{#if workPoolItems}}
-Report ONE workpool item per call using `{ key, data }` or `{ key, error }`:
-- `key`: the item's 1-based index.
-- `data`: the self-contained result/evidence payload.
-- `error`: a description of the failure.
+{% if workPoolItems %}
+Submit ONE workpool item at a time as `{ key, data }` or `{ key, error }`:
+- `key`: its 1-based number.
+- `data`: the self-contained outcome/evidence value.
+- `error`: a failure reason.
 
-The tool response indicates which keys remain. Submitting the last key ends the turn automatically.
-NEVER send multiple items in one call.
-{{else}}
-Return subagent output as `{ data: <your output> }` on success, or `{ error: "message" }` on failure.
-Never supply both, and never pass a bare payload outside `data`.
+The result tells you which keys remain. The final key ends the turn automatically.
+NEVER submit multiple items together.
+{% else %}
+Submit subagent output: `{ data: <your output> }` for success, `{ error: "message" }` for failure.
+Never both; never a bare payload outside `data`.
 
-Omit `type` for the usual single terminal structured result.
-Supply `type: ["<field>"]` with `data` to record an incremental, non-terminal section that accumulates.
+Omit `type` for the usual single terminal result.
+Pass `type: ["<field>"]` with `data` to submit an incremental, non-terminal section that accumulates.
 A data-less `type: "result"` finalizes previously submitted sections; it is invalid when none were submitted.
-{{/if}}
-{{#unless workPoolItems}}
-{{#if hasOutputSchema}}
-This task specifies an output schema: the terminal `data` MUST be a complete object conforming to it.
-{{/if}}
-{{/unless}}
+{% if hasOutputSchema %}
+The terminal `data` MUST be the full object matching the output schema.
+{% endif %}
+{% endif %}

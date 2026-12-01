@@ -1,12 +1,12 @@
-The conversation above constitutes the entire history to summarize. The API replaces all messages in this request with your summary; any omitted message is lost.
+The conversation above is the complete history to summarize. The API replaces every message in this request with your summary; no message you leave out survives.
 
-{{#if extraContext}}
+{% if extraContext %}
 {{extraContext}}
-{{/if}}
+{% endif %}
 {{basePrompt}}
-{{#if customInstructions}}
+{% if customInstructions %}
 
-Extra focus: {{customInstructions}}
-{{/if}}
+Additional focus: {{customInstructions}}
+{% endif %}
 
-You MUST NOT invoke any tools while composing the summary; output only the summary text.
+You MUST NOT call any tools while writing the summary; respond with the summary text only.

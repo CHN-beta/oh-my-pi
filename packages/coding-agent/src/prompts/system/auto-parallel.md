@@ -1,26 +1,26 @@
 <system-reminder>
-A classifier partitioned this request into {{len subtasks}} subtasks suited for parallel execution: entries inside one subtask are interdependent, whereas distinct subtasks modify disjoint code.
-{{#each subtasks}}
+A classifier split this request into {{ subtasks | length }} subtasks that can run concurrently: items within a subtask are coupled; different subtasks touch separate code.
+{% for subtask in subtasks %}
 
-Subtask {{add @index 1}}:
-{{#each this}}
-- {{this}}
-{{/each}}
-{{/each}}
-{{#if context}}
+Subtask {{ loop.index }}:
+{% for item in subtask %}
+- {{ item }}
+{% endfor %}
+{% endfor %}
+{% if context %}
 
-Shared context required by all subtasks:
-{{#each context}}
-- {{this}}
-{{/each}}
-{{/if}}
-{{#if wrapup}}
+Context every subtask needs:
+{% for item in context %}
+- {{ item }}
+{% endfor %}
+{% endif %}
+{% if wrapup %}
 
-Once every subtask completes, handle yourself:
-{{#each wrapup}}
-- {{this}}
-{{/each}}
-{{/if}}
+After every subtask finishes, do yourself:
+{% for item in wrapup %}
+- {{ item }}
+{% endfor %}
+{% endif %}
 
-Agree on cross-subtask interfaces upfront, then dispatch the subtasks together in ONE parallel `{{taskTool}}` call, embedding the shared context in each brief. Treat this grouping as advisory: combine subtasks that turn out to be coupled, and NEVER subdivide a subtask any further.
+Settle cross-subtask contracts first, then delegate the subtasks in ONE parallel `{{taskTool}}` call, with the context in each assignment. The split is a guess: merge subtasks you find coupled; NEVER split one further.
 </system-reminder>

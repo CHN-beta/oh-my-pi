@@ -1,8 +1,8 @@
 <system-interrupt reason="tool_call_loop_detected">
-You invoked `{{tool_name}}` {{count}} times in a row with the exact same arguments:
+The `{{tool_name}}` call pattern repeated for {{count}} consecutive turns:
 `{{arguments_summary}}`
 
-Previous output (truncated): `{{result_summary}}`
+Last result (truncated): `{{result_summary}}`
 
-NEVER invoke `{{tool_name}}` with identical arguments again during this turn. Vary your arguments, pick a different tool, or report your findings and yield if done.
+NEVER repeat the `{{tool_name}}` call pattern this turn. Change the operation or choose a different tool. Summarize findings and yield if complete.
 </system-interrupt>

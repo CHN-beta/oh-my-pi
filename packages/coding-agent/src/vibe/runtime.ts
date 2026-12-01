@@ -5,7 +5,7 @@ import {
 	type VibeSendOutcome,
 	type VibeKillOutcome,
 	type VibeWaitOutcome,
-} from "@oh-my-pi/pi-tui/tools/vibe";
+} from "../tools/details/vibe";
 /**
  * Vibe mode worker-session runtime.
  *
@@ -43,17 +43,18 @@ import { discoverAgents, getAgent } from "../task/discovery";
 import { type ExecutorOptions, runSubagentFollowUpTurn, runSubprocess } from "../task/executor";
 import { generateTaskName, sanitizeAgentId } from "../task/name-generator";
 import { AgentOutputManager } from "../task/output-manager";
+import { spawnRootSessionId } from "../task/root-session";
 import { type AgentDefinition } from "../task/types";
 import {
 	type AgentProgress,
 	type CallerThinkingLevel,
 	oneLineLabel,
 	type SingleResult,
-} from "@oh-my-pi/pi-tui/tools/task";
+} from "../task/task-details";
 import type { ToolSession } from "../tools";
-import { formatDuration, shortenPath } from "@oh-my-pi/pi-tui/render/render-utils";
-import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-tui/render/render-utils";
-import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
+import { formatDuration } from "@oh-my-pi/pi-utils";
+import { type ConfiguredThinkingLevel, shortenPath } from "../utils/render-utils";
+import { ToolError } from "../tools/tool-errors";
 import { calculateTokensPerSecond } from "../utils/token-rate";
 
 import {
@@ -65,7 +66,7 @@ import {
 	type VibeSpawnLifecycleEvent,
 	type VibeTombstoneReason,
 } from "./lifecycle";
-import { type VibeCli } from "@oh-my-pi/pi-tui/tools/vibe";
+import { type VibeCli } from "../tools/details/vibe";
 
 import { cfgTaskAgentAccountPools, cfgTaskAgentModelOverrides } from "../task/settings";
 /**
@@ -1466,6 +1467,7 @@ export class VibeSessionRegistry {
 			parentMnemopiSessionState: session.getMnemopiSessionState?.(),
 			parentTelemetry: session.getTelemetry?.(),
 			parentAgentId: session.getAgentId?.() ?? MAIN_AGENT_ID,
+			rootSessionId: spawnRootSessionId(session),
 			parentPromptCacheKey: session.getPromptCacheKey?.(),
 			parentServiceTier: session.getServiceTierByFamily ? (session.getServiceTierByFamily() ?? null) : undefined,
 			oauthAccountPools: Object.hasOwn(agentAccountPools, record.agent.name)

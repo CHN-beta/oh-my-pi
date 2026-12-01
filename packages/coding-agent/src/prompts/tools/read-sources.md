@@ -1,24 +1,24 @@
-`read` path selectors (and `write` targets) for inputs beyond plain text files, directories, and URLs.
+`read` selectors (and `write` targets) for sources other than text files, directories and URLs.
 
-- SQLite: `file.db` lists tables; `:table` reads schema/rows; `:table:key` looks up by primary key; `?limit=`, `?where=`, `?q=SELECT`.
-- Archives: ZIP/JAR/APK/WHL, compressed TAR, RAR/7z/ISO/CAB/DEB/RPM/CPIO/AR/LZH/ARJ/ASAR, and compressed streams; access an entry via `archive.ext:member/path`.
-- JSON/JSONL/NDJSON: `file.json?q=<jq filter>`
-  - `&raw=true` outputs unquoted strings, `&compact=true` formats one-line values, and `&offset=` / `&limit=` paginate array items or result values.
-  - Encode `&` inside filters as `%26`.
-  - Produces plain text rather than a single JSON document; use its continuation hint to read the next page.
-- Executables (ELF/PE/Mach-O, extensionless included): on-disk metadata only; no analysis database or backend download.
-{{#if BINARY_VIEWS}}
-- Executable analysis (ELF/PE/Mach-O):
-  - `:overview` lists functions; `:<func|0xaddr>` decompiled pseudocode; `:<func>:asm` disassembly; `:imports`, `:exports`, `:strings`, `:xrefs:<func|0xaddr>`.
+- SQLite: file.db tables; :table schema/rows; :table:key by primary key; ?limit=, ?where=, ?q=SELECT.
+- Archives: ZIP/JAR/APK/WHL, compressed TAR, RAR/7z/ISO/CAB/DEB/RPM/CPIO/AR/LZH/ARJ/ASAR, compressed streams; member via archive.ext:member/path.
+- JSON/JSONL/NDJSON: file.json?q=<jq filter>
+  - &raw=true unquoted strings, &compact=true one-line values, &offset=&limit= page array elements or result values.
+  - `&` inside the filter → %26.
+  - Output is text, not one JSON document; follow its continuation hint for the next page.
+- Executables (ELF/PE/Mach-O, extensionless ok): on-disk metadata only; no analysis database or backend download.
+  - Universal Mach-O: host-arch slice by default; bin:@<arch> picks another metadata view.
+{% if BINARY_VIEWS %}
+  - Explicit analysis: :overview function list; :<func|0xaddr> pseudocode; :<func>:asm; :imports; :exports; :strings; :xrefs:<func|0xaddr>.
   - These selectors open the selected disassembler and may provision Ghidra on first analysis.
   - Line ranges apply after the view (bin:main:10-40); bin:@x86_64:main analyzes a chosen universal slice.
   - For edits and Python scripting, use eval's `dsm` namespace → help://eval/dsm.
-{{/if}}
-- Video (requires `ffmpeg`/`ffprobe`): bare path gives preview grid and metadata, `:412` extracts frame 412, `:1h5m42s` / `:90s` / `:01:23` seeks by timestamp.
-- SVG/SVGZ defaults to text; `:img` rasterizes into an image and `:raw` returns original source.
-  - Raster formats (PNG, JPEG) require no selector; `:img` fails on them.
-- Merge conflicts: `:conflicts` outputs one line per unresolved conflict hunk.
+{% endif %}
+- Video requires ffmpeg/ffprobe: bare preview grid+metadata, :412 frame, :1h5m42s/:90s/:01:23 time.
+- SVG/SVGZ default text; :img rasterizes an SVG/SVGZ into an image, :raw original.
+  - Raster images (PNG, JPEG) need no selector; :img rejects them.
+- Merge conflicts: :conflicts lists one line per unresolved merge block.
 - `write` targets:
-  - `archive.ext:member`: ZIP/tar variants and `.asar` are writable; other formats are read-only.
-  - `db.sqlite:table`: inserts a row.
-  - `db.sqlite:table:key`: updates via JSON; empty content deletes the row.
+  - archive.ext:member: ZIP/tar families and .asar writable, others read-only.
+  - db.sqlite:table: insert.
+  - db.sqlite:table:key: JSON update, empty content deletes.

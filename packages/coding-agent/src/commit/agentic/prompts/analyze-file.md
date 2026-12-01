@@ -1,22 +1,22 @@
-Inspect {{file}}.
+Analyze {{ file }}.
 
 Goal:
-{{#if goal}}
-{{goal}}
-{{else}}
-Summarize its role and changes relevant to the commit.
-{{/if}}
+{% if goal %}
+{{ goal }}
+{% else %}
+Summarize purpose and commit-relevant changes.
+{% endif %}
 
-Output a concise JSON object:
-- summary: 1-sentence description of the file's role
-- highlights: 2-5 bullet points covering key behaviors or modifications
-- risks: edge cases or hazards worth flagging; [] if none
+Return concise JSON object:
+- summary: 1-sentence file-role description
+- highlights: 2-5 bullets, notable behaviors or changes
+- risks: edge cases or risks worth noting; [] if none
 
-{{#if related_files}}
+{% if related_files %}
 ## Other Files in This Change
-{{related_files}}
+{{ related_files }}
 
-Connect this file's changes to those files.
-{{/if}}
+Relate file changes to these files.
+{% endif %}
 
-Invoke the yield tool with the JSON payload.
+Call yield tool with JSON payload.

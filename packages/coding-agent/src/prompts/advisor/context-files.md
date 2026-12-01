@@ -1,8 +1,8 @@
 <project-context>
-Project instruction files (such as AGENTS.md) capture the user's persistent rules and bind the primary agent. Uphold them, point out any divergence promptly, and NEVER recommend violating these rules.
-{{#each contextFiles}}
-<file path="{{path}}">
-{{content}}
+Context files: user's standing project instructions (AGENTS.md etc.); binding on driving agent. Enforce; flag drift immediately; NEVER advise against mandates.
+{% for contextFile in contextFiles %}
+<file path="{{ contextFile.path }}">
+{{ contextFile.content }}
 </file>
-{{/each}}
+{% endfor %}
 </project-context>
