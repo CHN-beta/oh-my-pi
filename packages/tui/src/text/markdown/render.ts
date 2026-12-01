@@ -12,6 +12,7 @@ import { LRUCache } from "@oh-my-pi/pi-utils/lru";
 import { listMayContinueAt } from "@oh-my-pi/pi-utils/marked-list";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
 import type { Theme } from "../../theme/contract";
+import type { PaintImages } from "../../term/paint";
 import { highlightCode, supportsLanguage } from "../highlight";
 import { latexToUnicode } from "../latex";
 import { latexToBlock } from "../latex-block";
@@ -33,6 +34,7 @@ import {
 import { EXTENSION_LINK_ID, extensionLinkTest } from "./links";
 import { mermaidRows } from "./mermaid";
 import { markdownLook } from "./look";
+import { type MathImageTouch, replayMathTouches, resolveMathGraphic } from "./math-cache";
 import { type MarkdownStyles, markdownStyles, stylePrefix } from "./styles";
 import { growingTableCell, repairOrphanClosingFence, speculativeStreamingSource } from "./stream";
 import { renderTable } from "./table";
@@ -96,6 +98,10 @@ export interface MarkdownOptions {
 	 * copying the whole block yields the hairlines, not the fence markdown.
 	 */
 	readonly codeFrame?: boolean;
+	/** Render LaTeX math formulas as terminal images when Kitty placeholders are supported (default: host look). */
+	readonly math?: boolean;
+	/** Terminal image store for Kitty placeholder math graphics. */
+	readonly images?: PaintImages;
 }
 
 /** A code row drawn at column 0 of the full width, outside every container. */
@@ -103,12 +109,22 @@ interface LiteralRow {
 	readonly literal: string;
 }
 
-/** A content row: styled text placed by its containers, or a literal code row. */
-type Row = string | LiteralRow;
+/** A math graphic row: carries its own SGR state and must not be re-styled by quotes or truncated mid-placeholder. */
+interface GraphicRow {
+	readonly graphic: string;
+}
 
-/** `rows` with `first` before the first text row and `rest` before the others; literal rows pass through. */
+/** A content row: styled text placed by its containers, a literal code row, or a graphic row. */
+type Row = string | LiteralRow | GraphicRow;
+
+/** `rows` with `first` before the first text/graphic row and `rest` before the others; literal rows pass through. */
 function prefixRows(rows: readonly Row[], first: string, rest: string): Row[] {
-	return rows.map((row, i) => (typeof row === "string" ? (i === 0 ? first : rest) + row : row));
+	return rows.map((row, i) => {
+		const prefix = i === 0 ? first : rest;
+		if (typeof row === "string") return prefix + row;
+		if ("graphic" in row) return { graphic: prefix + row.graphic };
+		return row;
+	});
 }
 
 /** Widest a horizontal rule draws. */
@@ -133,6 +149,10 @@ interface Renderer {
 	readonly fence?: { readonly token: Tokens.Code; head: number };
 	/** The full row width literal code rows wrap at. */
 	readonly fullWidth: number;
+	/** Whether any math formula in the current block is still rasterizing asynchronously. */
+	pendingMath: boolean;
+	/** Image touches recorded while rendering the current block (replayed on cache hits). */
+	mathTouches: MathImageTouch[];
 }
 
 const ATTRIBUTE_TOKENS: Readonly<Record<string, true>> = {
@@ -178,14 +198,38 @@ function renderBlocks(r: Renderer, tokens: readonly Token[], width: number, ctx:
 	return out;
 }
 
+function soleDisplayMath(tokens: readonly Token[]): MathToken | undefined {
+	let found: MathToken | undefined;
+	for (const token of tokens) {
+		if (token.type === "text" && !(token as Tokens.Text).tokens && (token as Tokens.Text).text.trim() === "") {
+			continue;
+		}
+		if (token.type === "math" && (token as unknown as MathToken).display) {
+			if (found) return undefined;
+			found = token as unknown as MathToken;
+			continue;
+		}
+		return undefined;
+	}
+	return found;
+}
+
 function renderBlock(r: Renderer, token: Token, width: number, ctx: InlineContext): Row[] {
 	switch (token.type) {
-		case "paragraph":
-			return wrap(renderInline(r.inline, (token as Tokens.Paragraph).tokens, ctx), width);
+		case "paragraph": {
+			const tokens = (token as Tokens.Paragraph).tokens;
+			const displayMath = soleDisplayMath(tokens);
+			if (displayMath) return renderDisplayMath(r, displayMath.text, width, ctx);
+			return wrap(renderInline(r.inline, tokens, { ...ctx, availableWidth: width }), width);
+		}
 		case "text": {
 			const text = token as Tokens.Text;
-			const inline = text.tokens ? renderInline(r.inline, text.tokens, ctx) : ctx.text(text.text);
-			return wrap(inline, width);
+			if (text.tokens) {
+				const displayMath = soleDisplayMath(text.tokens);
+				if (displayMath) return renderDisplayMath(r, displayMath.text, width, ctx);
+				return wrap(renderInline(r.inline, text.tokens, { ...ctx, availableWidth: width }), width);
+			}
+			return wrap(ctx.text(text.text), width);
 		}
 		case "heading":
 			return wrap(renderHeading(r, token as Tokens.Heading, ctx), width);
@@ -486,10 +530,62 @@ function renderQuote(r: Renderer, token: Tokens.Blockquote, width: number): Row[
 	const borderWidth = visibleWidth(border);
 	const ctx: InlineContext = { text: text => text, restore: stylePrefix(styles.quote) };
 	const inner = renderBlocks(r, token.tokens, Math.max(1, width - borderWidth), ctx, false);
-	return inner.map(row => (typeof row === "string" ? border + styles.quote(row) : row));
+	return inner.map(row => {
+		if (typeof row === "string") return border + styles.quote(row);
+		if ("graphic" in row) return { graphic: border + row.graphic };
+		return row;
+	});
 }
 
-function renderDisplayMath(r: Renderer, latex: string, width: number, ctx: InlineContext): string[] {
+const SGR_RGB_FG = /\x1b\[(?:[\d;]*;)?38;2;(\d+);(\d+);(\d+)(?:;[\d;]*)?m/;
+
+function hexFromAnsi(text: string): string | undefined {
+	const match = SGR_RGB_FG.exec(text);
+	if (!match) return undefined;
+	const r = Number(match[1]).toString(16).padStart(2, "0");
+	const g = Number(match[2]).toString(16).padStart(2, "0");
+	const b = Number(match[3]).toString(16).padStart(2, "0");
+	return `#${r}${g}${b}`;
+}
+
+function mathColorHex(theme: Theme, ctx: InlineContext, textStyle?: string): string {
+	const fromCtx = ctx.restore ? hexFromAnsi(ctx.restore) : undefined;
+	if (fromCtx) return fromCtx;
+	if (textStyle) {
+		for (const token of textStyle.split(" ")) {
+			if (token && !ATTRIBUTE_TOKENS[token] && theme.has(token)) {
+				const hex = theme.hex(token);
+				if (hex) return hex;
+			}
+		}
+	}
+	if (theme.has("text")) {
+		const hex = theme.hex("text");
+		if (hex) return hex;
+	}
+	const fromTheme = hexFromAnsi(theme.fg("text", "x"));
+	if (fromTheme) return fromTheme;
+	return theme.dark ? "#ffffff" : "#000000";
+}
+
+function renderDisplayMath(r: Renderer, latex: string, width: number, ctx: InlineContext): Row[] {
+	if (r.options.math !== false && r.options.images) {
+		const resolved = resolveMathGraphic(
+			latex,
+			true,
+			width,
+			mathColorHex(r.options.theme, ctx, r.options.textStyle),
+			r.options.images,
+		);
+		if (resolved.kind === "ready") {
+			r.mathTouches.push(resolved.touch);
+			const indent = spaces(Math.max(0, Math.floor((width - resolved.columns) / 2)));
+			return resolved.lines.map(graphic => ({ graphic: indent + graphic }));
+		}
+		if (resolved.kind === "pending") {
+			r.pendingMath = true;
+		}
+	}
 	const rows = latexToBlock(latex);
 	if (rows.length === 0) return wrap(ctx.text(latexToUnicode(latex)), width);
 	return rows.flatMap(row => wrap(row, width));
@@ -564,7 +660,7 @@ function createRenderer(tokens: readonly Token[], fullWidth: number, options: Ma
 	const colorful = options.colorful ?? true;
 	const styles = markdownStyles(options.theme, colorful);
 	const prose = proseContext(options.theme, options.textStyle);
-	return {
+	const renderer: Renderer = {
 		options,
 		styles,
 		inline: {
@@ -574,6 +670,26 @@ function createRenderer(tokens: readonly Token[], fullWidth: number, options: Ma
 			linkTarget: options.linkTarget,
 			extensionLink: extensionLinkTest(options.linkSchemes ?? []),
 			marks: options.marks,
+			inlineMath:
+				options.math !== false && options.images
+					? (latex, availableWidth, room, ctx) => {
+							const resolved = resolveMathGraphic(
+								latex,
+								false,
+								availableWidth,
+								mathColorHex(options.theme, ctx, options.textStyle),
+								options.images,
+							);
+							if (resolved.kind === "ready" && resolved.lines.length === 1 && resolved.columns <= room) {
+								renderer.mathTouches.push(resolved.touch);
+								return resolved.lines[0];
+							}
+							if (resolved.kind === "pending") {
+								renderer.pendingMath = true;
+							}
+							return undefined;
+						}
+					: undefined,
 		},
 		prose,
 		header:
@@ -589,7 +705,10 @@ function createRenderer(tokens: readonly Token[], fullWidth: number, options: Ma
 		growing: options.stream ? growingTable(tokens) : undefined,
 		fence: options.stream ? streamingFence(tokens, options) : undefined,
 		fullWidth,
+		pendingMath: false,
+		mathTouches: [],
 	};
+	return renderer;
 }
 
 /**
@@ -598,12 +717,19 @@ function createRenderer(tokens: readonly Token[], fullWidth: number, options: Ma
  * (the table still being written aside), so each frame of a growing answer
  * only renders the blocks that changed. Bounded by count and total size.
  */
-const blockRows = new LRUCache<string, readonly string[]>({
+interface CachedRows {
+	readonly rows: readonly string[];
+	readonly touches?: readonly MathImageTouch[];
+}
+
+// `replayMathTouches` is imported from `./math-cache`.
+
+const blockRows = new LRUCache<string, CachedRows>({
 	max: 2048,
 	maxSize: 8 * 1024 * 1024,
-	sizeCalculation: (rows, key) => {
+	sizeCalculation: (entry, key) => {
 		let size = key.length;
-		for (const row of rows) size += row.length;
+		for (const row of entry.rows) size += row.length;
 		return Math.max(1, size);
 	},
 });
@@ -615,6 +741,13 @@ const blockRows = new LRUCache<string, readonly string[]>({
  * last one when the part is `open` (the block being written changes every
  * frame: caching it would only evict blocks that recur).
  */
+interface PartMeta {
+	rows: number;
+	pendingMath: boolean;
+	firstPendingRow: number;
+	touches: MathImageTouch[];
+}
+
 function renderPart(
 	tokens: readonly Token[],
 	inner: number,
@@ -622,7 +755,7 @@ function renderPart(
 	options: MarkdownOptions,
 	key: string | undefined | readonly (string | undefined)[],
 	open: boolean,
-	stable?: { rows: number },
+	meta?: PartMeta,
 ): string[] {
 	const r = createRenderer(tokens, width, options);
 	const paddingX = options.paddingX ?? 0;
@@ -639,28 +772,44 @@ function renderPart(
 			previous = token;
 			continue;
 		}
+		r.pendingMath = false;
+		r.mathTouches = [];
 		// A reference definition draws nothing but still ends the block before it with a blank row.
 		let rows: readonly string[];
+		let touches: readonly MathImageTouch[] | undefined;
 		if (token.type === "def") rows = [];
 		else if ((typeof key === "object" ? key[i] : key) === undefined || i === uncachedAt) {
 			rows = renderTopBlock(r, token, contentWidth, width, paddingX);
+			touches = r.mathTouches;
 		} else {
 			const blockKey = `${typeof key === "object" ? key[i] : key}\0${token.raw}`;
-			let cached = blockRows.get(blockKey);
-			if (!cached) {
-				cached = renderTopBlock(r, token, contentWidth, width, paddingX);
-				blockRows.set(blockKey, cached);
+			const cached = blockRows.get(blockKey);
+			if (cached && replayMathTouches(cached.touches, options.images)) {
+				rows = cached.rows;
+				touches = cached.touches;
+			} else {
+				rows = renderTopBlock(r, token, contentWidth, width, paddingX);
+				touches = r.mathTouches;
+				if (!r.pendingMath) {
+					blockRows.set(blockKey, { rows, touches: touches.length > 0 ? touches : undefined });
+				}
 			}
-			rows = cached;
 		}
 		if (rows.length === 0 && token.type !== "def") continue;
 		// A list that interrupts a paragraph (no blank source line between them) follows it directly.
 		const interrupts = previous?.type === "paragraph" && token.type === "list";
 		if (out.length > 0 && !interrupts) out.push((blank ??= padRows([""], width, paddingX)[0]!));
+		if (r.pendingMath && meta) {
+			if (!meta.pendingMath) meta.firstPendingRow = out.length;
+			meta.pendingMath = true;
+		}
+		if (touches && meta) {
+			for (const touch of touches) meta.touches.push(touch);
+		}
 		for (const row of rows) out.push(row);
 		previous = token;
 	}
-	if (stable) stable.rows = r.fence?.head ?? 0;
+	if (meta) meta.rows = r.fence?.head ?? 0;
 	return out;
 }
 
@@ -683,6 +832,11 @@ function normalizeSource(source: string, stream: boolean): string {
 function padRows(rows: readonly Row[], width: number, paddingX: number): string[] {
 	const left = spaces(paddingX);
 	return rows.map(row => {
+		if (typeof row === "object" && "graphic" in row) {
+			const line = left + row.graphic;
+			const free = width - visibleWidth(line);
+			return free >= 0 ? line + spaces(free) : line;
+		}
 		const line = typeof row === "string" ? left + row : row.literal;
 		const free = width - visibleWidth(line);
 		return free >= 0 ? line + spaces(free) : truncate(line, width, "");
@@ -694,6 +848,10 @@ export interface MarkdownFrame {
 	readonly rows: readonly string[];
 	/** Leading rows that stay as they are however the source grows (append-only output may retire them). */
 	readonly stable: number;
+	/** Whether any math formula in this frame is still rasterizing asynchronously. */
+	readonly pendingMath?: boolean;
+	/** Image touches emitted by this frame (callers caching the frame must replay them on cache hits). */
+	readonly mathTouches?: readonly MathImageTouch[];
 }
 
 /** Blocks that end on their own line: what follows them directly cannot pull them into another block. */
@@ -765,7 +923,7 @@ function isClosedFence(token: Token): boolean {
 }
 
 /** Rows of the settled heads of streaming documents, by prefix (see `renderMarkdownFrame`). */
-const settledHeads = new LRUCache<string, readonly string[]>({ max: 64 });
+const settledHeads = new LRUCache<string, CachedRows>({ max: 64 });
 
 const kThemeId = Symbol("pi-tui.markdown.theme-id");
 let nextThemeId = 0;
@@ -792,6 +950,13 @@ function blockKey(width: number, options: MarkdownOptions, links: string): strin
 		drawsLinkUrls(options),
 		options.textSizing ?? false,
 		options.mermaid ?? true,
+		options.math ?? true,
+		options.math !== false && options.images?.cellsSupported()
+			? (() => {
+					const cell = options.images.cell();
+					return `1:${Math.floor(cell.w)}x${Math.floor(cell.h)}`;
+				})()
+			: "0",
 		options.codeFrame ?? false,
 		options.textStyle ?? "",
 		options.codeIndent ?? 2,
@@ -904,7 +1069,7 @@ function renderPriorDefinitions(
 	width: number,
 	options: MarkdownOptions,
 	open: boolean,
-	stable?: { rows: number },
+	meta?: PartMeta,
 ): string[] {
 	const lexed = lexWithPriorDefinitions(blocks, from);
 	const keys = new Map<string, string | undefined>();
@@ -912,7 +1077,7 @@ function renderPriorDefinitions(
 		if (!keys.has(links)) keys.set(links, blockKey(width, options, links));
 		return keys.get(links);
 	});
-	return renderPart(lexed.tokens, inner, width, options, blockKeys, open, stable);
+	return renderPart(lexed.tokens, inner, width, options, blockKeys, open, meta);
 }
 
 /** Rows of `source` at `width`, padded to the full width. Empty or blank sources have no rows. */
@@ -926,7 +1091,8 @@ function withHostLook(options: MarkdownOptions): MarkdownOptions {
 		options.colorful !== undefined &&
 		options.mermaid !== undefined &&
 		options.linkUrls !== undefined &&
-		options.codeFrame !== undefined
+		options.codeFrame !== undefined &&
+		options.math !== undefined
 	)
 		return options;
 	const look = markdownLook();
@@ -936,6 +1102,7 @@ function withHostLook(options: MarkdownOptions): MarkdownOptions {
 		mermaid: options.mermaid ?? look.mermaid,
 		linkUrls: options.linkUrls ?? look.linkUrls,
 		codeFrame: options.codeFrame ?? look.codeFrame,
+		math: options.math ?? look.math,
 	};
 }
 
@@ -954,6 +1121,7 @@ export function renderMarkdownFrame(source: string, width: number, given: Markdo
 	const inner = Math.max(1, width - 2 * (options.paddingX ?? 0));
 	const paddingY = options.paddingY ?? 0;
 	if (!stream) {
+		const meta: PartMeta = { rows: 0, pendingMath: false, firstPendingRow: -1, touches: [] };
 		const rows = renderPart(
 			lexMarkdown(repairOrphanClosingFence(normalized)),
 			inner,
@@ -961,8 +1129,14 @@ export function renderMarkdownFrame(source: string, width: number, given: Markdo
 			options,
 			undefined,
 			false,
+			meta,
 		);
-		return { rows: paddingY > 0 ? padVertically(rows, width, paddingY, []) : rows, stable: 0 };
+		return {
+			rows: paddingY > 0 ? padVertically(rows, width, paddingY, []) : rows,
+			stable: 0,
+			...(meta.pendingMath && { pendingMath: true }),
+			...(meta.touches.length > 0 && { mathTouches: meta.touches }),
+		};
 	}
 	const lexed = lexStream(source, normalized);
 	const tokens = lexed.tokens;
@@ -973,19 +1147,22 @@ export function renderMarkdownFrame(source: string, width: number, given: Markdo
 	// too: rows are a function of the source up to them, whatever the settled count is.
 	const defined = lexed.links !== "";
 	if (settled === 0) {
-		const fence = { rows: 0 };
+		const meta: PartMeta = { rows: 0, pendingMath: false, firstPendingRow: -1, touches: [] };
 		const rows = defined
-			? renderPriorDefinitions(tokens, 0, inner, width, options, true, fence)
-			: renderPart(tokens, inner, width, options, key, true, fence);
+			? renderPriorDefinitions(tokens, 0, inner, width, options, true, meta)
+			: renderPart(tokens, inner, width, options, key, true, meta);
 		return {
 			rows: paddingY > 0 ? padVertically(rows, width, paddingY, []) : rows,
-			stable: fence.rows > 0 ? paddingY + fence.rows : 0,
+			stable: meta.rows > 0 && !meta.pendingMath ? paddingY + meta.rows : 0,
+			...(meta.pendingMath && { pendingMath: true }),
+			...(meta.touches.length > 0 && { mathTouches: meta.touches }),
 		};
 	}
 	// Rows of a settled head are a function of its source alone (each block resolves reference links
 	// against the definitions before it), so they never change as the document grows: the terminal may
 	// already hold them in history. Drawn once per prefix, options and width.
 	let headRows: readonly string[] | undefined;
+	const headMeta: PartMeta = { rows: 0, pendingMath: false, firstPendingRow: -1, touches: [] };
 	const headKey = blockKey(width, options, "");
 	let settledKey: string | undefined;
 	if (headKey !== undefined) {
@@ -995,28 +1172,50 @@ export function renderMarkdownFrame(source: string, width: number, given: Markdo
 			for (let i = 0; i < settled; i++) prefix += tokens[i]!.raw;
 		}
 		settledKey = `${headKey}|${Bun.hash(prefix).toString(36)}|${prefix.length}`;
-		headRows = settledHeads.get(settledKey);
+		const cached = settledHeads.get(settledKey);
+		if (cached && replayMathTouches(cached.touches, options.images)) {
+			headRows = cached.rows;
+			if (cached.touches) headMeta.touches.push(...cached.touches);
+		}
 	}
 	if (!headRows) {
 		headRows =
 			lexed.links === ""
-				? renderPart(tokens.slice(0, settled), inner, width, options, key, false)
-				: renderPriorDefinitions(tokens.slice(0, settled), 0, inner, width, options, false);
-		if (settledKey !== undefined) settledHeads.set(settledKey, headRows);
+				? renderPart(tokens.slice(0, settled), inner, width, options, key, false, headMeta)
+				: renderPriorDefinitions(tokens.slice(0, settled), 0, inner, width, options, false, headMeta);
+		if (settledKey !== undefined && !headMeta.pendingMath) {
+			settledHeads.set(settledKey, {
+				rows: headRows,
+				touches: headMeta.touches.length > 0 ? headMeta.touches : undefined,
+			});
+		}
 	}
-	const fence = { rows: 0 };
+	const tailMeta: PartMeta = { rows: 0, pendingMath: false, firstPendingRow: -1, touches: [] };
 	const tailRows = defined
-		? renderPriorDefinitions(tokens, settled, inner, width, options, true, fence)
-		: renderPart(tokens.slice(settled), inner, width, options, key, true, fence);
+		? renderPriorDefinitions(tokens, settled, inner, width, options, true, tailMeta)
+		: renderPart(tokens.slice(settled), inner, width, options, key, true, tailMeta);
 	const separator = headRows.length > 0 && tailRows.length > 0;
 	const rows: string[] = [];
 	for (let i = 0; i < paddingY; i++) rows.push(spaces(width));
 	for (const row of headRows) rows.push(row);
-	const stable = rows.length + (separator ? 1 : 0) + fence.rows;
+	const stable = headMeta.pendingMath
+		? headMeta.firstPendingRow > 0
+			? paddingY + headMeta.firstPendingRow
+			: 0
+		: rows.length + (separator ? 1 : 0) + (tailMeta.pendingMath ? 0 : tailMeta.rows);
 	if (separator) rows.push(spaces(width));
 	for (const row of tailRows) rows.push(row);
 	for (let i = 0; i < paddingY; i++) rows.push(spaces(width));
-	return { rows, stable };
+	const allTouches =
+		headMeta.touches.length > 0 || tailMeta.touches.length > 0
+			? [...headMeta.touches, ...tailMeta.touches]
+			: undefined;
+	return {
+		rows,
+		stable,
+		...(headMeta.pendingMath || tailMeta.pendingMath ? { pendingMath: true } : {}),
+		...(allTouches ? { mathTouches: allTouches } : {}),
+	};
 }
 
 /** `rows` between `count` blank rows above and below. */

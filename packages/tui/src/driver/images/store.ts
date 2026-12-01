@@ -75,6 +75,11 @@ export interface ImageRequest extends ImageBounds {
 	 * one-row fallback, and the image is neither held nor transmitted.
 	 */
 	readonly cells?: boolean;
+	/**
+	 * Exempt from the session image budget (e.g., inline/display math glyphs).
+	 * Always stays live when referenced; unreferenced residents are trimmed under a separate cap.
+	 */
+	readonly unbudgeted?: boolean;
 }
 
 /** What the rows show. */
@@ -128,6 +133,8 @@ interface Entry {
 	source: ImageSource;
 	/** Painting computations currently showing this image. */
 	refs: number;
+	/** Exempt from the normal image budget (math graphics). */
+	unbudgeted: boolean;
 	/** Within the budget (drawn) or demoted to its fallback. */
 	readonly live: Signal<boolean>;
 	/** Kitty: the screens whose image store holds the data. */
@@ -148,6 +155,8 @@ const SLOT_SPAN = 4096;
 const MAX_SIXEL_ENCODES = 4;
 /** Ids handed out by one store before wrapping (keeps ids clear of the 24-bit limit). */
 const ID_RANGE = 0x10_0000;
+/** Unreferenced unbudgeted (math) kitty residents kept before freeing the oldest. */
+const MAX_UNBUDGETED_RESIDENTS = 256;
 
 /** Inline images of one terminal: rows for painters, transmit/delete sequences for the writer, the budget. */
 export class TerminalImages {
@@ -192,6 +201,11 @@ export class TerminalImages {
 		this.#dirty = true;
 	}
 
+	/** Whether Kitty Unicode placeholder cells are currently usable (reactive). */
+	cellsSupported(): boolean {
+		return this.#capabilities().images === "kitty" && this.#placeholders();
+	}
+
 	/**
 	 * The rows `source` takes under `request`, for the current terminal.
 	 * Must run inside a reactive owner (a painter): the image stays
@@ -217,7 +231,7 @@ export class TerminalImages {
 		const placeholders = protocol === "kitty" && this.#placeholders() && kittyPlaceholdersFit(box.columns, box.rows);
 		// Placements and SIXEL/iTerm2 sequences address the screen: nothing else can share their rows.
 		if (request.cells && !placeholders) return { rows: [label], columns: visibleWidth(label), state: "fallback" };
-		const entry = this.#acquire(source);
+		const entry = this.#acquire(source, request.unbudgeted === true);
 		const fallback = (): ImageRows => ({
 			rows: [label, ...Array.from({ length: box.rows - 1 }, () => RESERVED_ROW)],
 			columns: visibleWidth(label),
@@ -273,7 +287,9 @@ export class TerminalImages {
 	settle(): boolean {
 		if (!this.#dirty) return false;
 		this.#dirty = false;
-		const referenced = [...this.#entries.values()].filter(entry => entry.refs > 0).sort((a, b) => b.seq - a.seq);
+		const referenced = [...this.#entries.values()]
+			.filter(entry => entry.refs > 0 && !entry.unbudgeted)
+			.sort((a, b) => b.seq - a.seq);
 		let changed = false;
 		batch(() => {
 			for (let index = 0; index < referenced.length; index++) {
@@ -390,7 +406,7 @@ export class TerminalImages {
 		while (this.#encoding.size > 0) await Promise.allSettled(this.#encoding);
 	}
 
-	#acquire(source: ImageSource): Entry {
+	#acquire(source: ImageSource, unbudgeted = false): Entry {
 		let entry = this.#entries.get(source.key);
 		if (!entry) {
 			entry = {
@@ -399,6 +415,7 @@ export class TerminalImages {
 				seq: ++this.#seq,
 				source,
 				refs: 0,
+				unbudgeted,
 				live: signal(true),
 				held: new Set(),
 				slots: new Map(),
@@ -407,12 +424,19 @@ export class TerminalImages {
 				sixel: new Map(),
 			};
 			this.#entries.set(source.key, entry);
-		} else if (entry.source.data !== source.data) {
-			// Same key, new pixels: drop what the terminal and the encoder hold for the old ones.
-			if (entry.held.size > 0) this.#free(entry, this.#capabilities().multiplexer);
-			entry.sixel.clear();
-			entry.png = undefined;
+		} else {
+			if (unbudgeted && !entry.unbudgeted) {
+				entry.unbudgeted = true;
+				entry.live.set(true);
+			}
+			if (entry.source.data !== source.data) {
+				// Same key, new pixels: drop what the terminal and the encoder hold for the old ones.
+				if (entry.held.size > 0) this.#free(entry, this.#capabilities().multiplexer);
+				entry.sixel.clear();
+				entry.png = undefined;
+			}
 		}
+		// handled above
 		entry.source = source;
 		entry.refs++;
 		this.#dirty = true;
@@ -503,14 +527,23 @@ export class TerminalImages {
 
 	/** Free the oldest kitty images not drawn now until at most `budget` stay resident (deletes are queued). */
 	#trimResidents(ordered: readonly Entry[], multiplexer: TerminalCapabilities["multiplexer"]): void {
-		if (this.#budget <= 0) return;
-		let resident = 0;
-		for (const entry of ordered) if (entry.held.size > 0) resident++;
+		if (this.#budget > 0) {
+			let resident = 0;
+			for (const entry of ordered) if (!entry.unbudgeted && entry.held.size > 0) resident++;
+			for (const entry of ordered) {
+				if (resident <= this.#budget) break;
+				if (entry.unbudgeted || entry.held.size === 0 || (entry.refs > 0 && entry.live.peek())) continue;
+				this.#free(entry, multiplexer);
+				resident--;
+			}
+		}
+		let unbudgetedIdle = 0;
+		for (const entry of ordered) if (entry.unbudgeted && entry.held.size > 0 && entry.refs === 0) unbudgetedIdle++;
 		for (const entry of ordered) {
-			if (resident <= this.#budget) break;
-			if (entry.held.size === 0 || (entry.refs > 0 && entry.live.peek())) continue;
+			if (unbudgetedIdle <= MAX_UNBUDGETED_RESIDENTS) break;
+			if (!entry.unbudgeted || entry.held.size === 0 || entry.refs > 0) continue;
 			this.#free(entry, multiplexer);
-			resident--;
+			unbudgetedIdle--;
 		}
 	}
 }

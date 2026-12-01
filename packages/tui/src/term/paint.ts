@@ -163,6 +163,8 @@ export interface PaintImages {
 	rows(source: ImageSource, request: ImageRequest): ImageRows;
 	/** The terminal's cell size in pixels (what an image's natural size in cells is measured by). */
 	cell(): CellSize;
+	/** Whether Kitty Unicode placeholder cells are currently usable (reactive). */
+	cellsSupported(): boolean;
 }
 
 /** Paints one kind (or one role of a kind). */

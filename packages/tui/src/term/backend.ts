@@ -262,10 +262,14 @@ interface Placed {
  * The paint seam over a driver's image store: its rows, measured in the
  * terminal's reported cell size (a default until the terminal reports one).
  */
-export function driverImages(images: Pick<PaintImages, "rows">, capabilities: () => TerminalCapabilities): PaintImages {
+export function driverImages(
+	images: Pick<PaintImages, "rows"> & { cellsSupported?: () => boolean },
+	capabilities: () => TerminalCapabilities,
+): PaintImages {
 	return {
 		rows: (source, request) => images.rows(source, request),
 		cell: () => capabilities().cell ?? DEFAULT_CELL,
+		cellsSupported: () => images.cellsSupported?.() ?? false,
 	};
 }
 

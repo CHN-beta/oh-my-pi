@@ -13,6 +13,7 @@ function paintThink(node: UiNode, cx: PaintContext): Block {
 			theme: cx.theme,
 			paddingX: 1,
 			textStyle: "muted em",
+			images: cx.images,
 		}),
 	};
 }

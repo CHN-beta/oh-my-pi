@@ -44,6 +44,7 @@ definePainter("md", (node, cx) => {
 		hyperlinks: cx.hyperlinks,
 		textSizing: cx.textSizing,
 		linkSchemes: schemes.length > 0 ? schemes : undefined,
+		images: cx.images,
 	});
 	if (frame.rows.length === 0) return EMPTY_BLOCK;
 	let rows = frame.rows;

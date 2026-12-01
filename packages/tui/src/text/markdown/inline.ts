@@ -3,6 +3,7 @@
  * soft line breaks; the block renderer wraps it).
  */
 import type { TspSpan } from "@oh-my-pi/pi-wire";
+import { visibleWidth } from "../width";
 import { latexToUnicode } from "../latex";
 import type { MathToken, Token, Tokens } from "./lexer";
 import { extensionLinkMarker } from "./links";
@@ -14,6 +15,10 @@ export interface InlineContext {
 	text(text: string): string;
 	/** What re-opens the surrounding style after a styled run closed its attributes or color. */
 	readonly restore: string;
+	/** Remaining horizontal cell budget for the current paragraph/item row (undefined = inline graphics disabled). */
+	readonly availableWidth?: number;
+	/** Column offset within `availableWidth` where the current inline run starts. */
+	readonly startColumn?: number;
 }
 
 /** Context of unstyled prose. */
@@ -32,6 +37,8 @@ export interface InlineEnvironment {
 	readonly extensionLink?: (href: string) => boolean;
 	/** Literal runs drawn as these spans wherever they occur in prose. */
 	readonly marks?: readonly TspSpan[];
+	/** Resolve an inline math span to a single-row Kitty placeholder run, or undefined to fall back to Unicode. */
+	readonly inlineMath?: (latex: string, availableWidth: number, room: number, ctx: InlineContext) => string | undefined;
 }
 
 const ENTITY: Readonly<Record<string, string>> = {
@@ -155,14 +162,22 @@ function osc8(target: string, text: string): string {
 	return `\x1b]8;;${target}\x07${text}\x1b]8;;\x07`;
 }
 
+function childContext(ctx: InlineContext, renderedSoFar: string): InlineContext {
+	if (ctx.availableWidth === undefined) return ctx;
+	if (renderedSoFar.includes("\n")) return { text: ctx.text, restore: ctx.restore };
+	const startColumn = (ctx.startColumn ?? 0) + visibleWidth(renderedSoFar);
+	return { ...ctx, startColumn };
+}
+
 function renderLink(env: InlineEnvironment, ctx: InlineContext, token: Tokens.Link): string {
 	const { styles } = env;
+	const linkCtx: InlineContext = { text: ctx.text, restore: ctx.restore };
 	const href = token.href;
 	if (env.extensionLink?.(href)) {
-		const label = styles.extensionLink(styles.underline(renderInline(env, token.tokens, ctx)));
+		const label = styles.extensionLink(styles.underline(renderInline(env, token.tokens, linkCtx)));
 		return extensionLinkMarker(href, label) + ctx.restore;
 	}
-	const label = styles.link(styles.underline(renderInline(env, token.tokens, ctx)));
+	const label = styles.link(styles.underline(renderInline(env, token.tokens, linkCtx)));
 	const target = env.linkTarget?.(href) ?? href;
 	const bare = token.text === href || href === `mailto:${token.text}`;
 	let out = env.hyperlinks ? osc8(target, label) : label;
@@ -286,7 +301,7 @@ export function renderInline(env: InlineEnvironment, tokens: readonly Token[], c
 		switch (token.type) {
 			case "text": {
 				const text = token as Tokens.Text;
-				if (text.tokens) out += renderInline(env, text.tokens, ctx);
+				if (text.tokens) out += renderInline(env, text.tokens, childContext(ctx, out));
 				else out += proseText(env, ctx, breakBefore ? text.text.trimStart() : text.text);
 				break;
 			}
@@ -294,13 +309,13 @@ export function renderInline(env: InlineEnvironment, tokens: readonly Token[], c
 				out += ctx.text((token as Tokens.Escape).text);
 				break;
 			case "strong":
-				out += styles.strong(renderInline(env, (token as Tokens.Strong).tokens, ctx)) + ctx.restore;
+				out += styles.strong(renderInline(env, (token as Tokens.Strong).tokens, childContext(ctx, out))) + ctx.restore;
 				break;
 			case "em":
-				out += styles.em(renderInline(env, (token as Tokens.Em).tokens, ctx)) + ctx.restore;
+				out += styles.em(renderInline(env, (token as Tokens.Em).tokens, childContext(ctx, out))) + ctx.restore;
 				break;
 			case "del":
-				out += styles.strike(renderInline(env, (token as Tokens.Del).tokens, ctx)) + ctx.restore;
+				out += styles.strike(renderInline(env, (token as Tokens.Del).tokens, childContext(ctx, out))) + ctx.restore;
 				break;
 			case "codespan": {
 				const code = decodeEntities((token as Tokens.Codespan).text);
@@ -316,9 +331,22 @@ export function renderInline(env: InlineEnvironment, tokens: readonly Token[], c
 			case "br":
 				lineBreak();
 				break;
-			case "math":
-				out += ctx.text(latexToUnicode((token as unknown as MathToken).text));
+			case "math": {
+				const latex = (token as unknown as MathToken).text;
+				if (env.inlineMath && ctx.availableWidth !== undefined && !out.includes("\n")) {
+					const used = (ctx.startColumn ?? 0) + visibleWidth(out);
+					const room = ctx.availableWidth - used;
+					if (room >= 2) {
+						const graphic = env.inlineMath(latex, ctx.availableWidth, room, ctx);
+						if (graphic !== undefined) {
+							out += graphic + ctx.restore;
+							break;
+						}
+					}
+				}
+				out += ctx.text(latexToUnicode(latex));
 				break;
+			}
 			case "checkbox":
 				break;
 			default:

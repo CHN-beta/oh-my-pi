@@ -75,6 +75,7 @@ export function bubbleMarkdown(
 		padding?: number;
 		/** The terminal draws OSC 8 links: chips link to their files. */
 		hyperlinks?: boolean;
+		images?: PaintContext["images"];
 	},
 ): readonly string[] {
 	const padding = options.padding ?? 0;
@@ -84,6 +85,7 @@ export function bubbleMarkdown(
 		paddingX: padding,
 		paddingY: padding,
 		textStyle: options.synthetic ? "dim" : "userMessageText",
+		images: options.images,
 	}).rows;
 }
 
@@ -97,6 +99,7 @@ export function bubbleRows(cx: PaintContext, prompt: UiNode, width: number): str
 		synthetic: term.synthetic,
 		padding: 1,
 		hyperlinks: cx.hyperlinks,
+		images: cx.images,
 	});
 	return rows.map(row => fillRow(theme, BG, row, width));
 }

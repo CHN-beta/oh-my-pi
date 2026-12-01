@@ -580,6 +580,18 @@ export const cfgTuiRenderMermaid = register({
 	},
 });
 
+export const cfgTuiRenderMath = register({
+	id: "tui.renderMath",
+	type: "boolean",
+	default: true,
+	ui: {
+		tab: "appearance",
+		group: "Display",
+		label: "Render Math as Images",
+		description: "Render LaTeX math formulas as terminal images when Kitty Unicode placeholders are supported",
+	},
+});
+
 export const cfgTuiCodeFrame = register({
 	id: "tui.codeFrame",
 	type: "boolean",

@@ -21,12 +21,20 @@
  *   reported stable.
  */
 import type { UiNode } from "@oh-my-pi/pi-tui";
-import { type Block, defineRolePainter, type Hit, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
+import {
+	type Block,
+	defineRolePainter,
+	type Hit,
+	type PaintContext,
+	type PaintImages,
+} from "@oh-my-pi/pi-tui/term/paint";
 import { paintImage } from "@oh-my-pi/pi-tui/term/painters/image";
 import { routedLinkSchemes } from "@oh-my-pi/pi-tui/term/painters/md";
 import {
 	type MarkdownLook,
 	markdownLook,
+	type MathImageTouch,
+	replayMathTouches,
 	renderMarkdownFrame,
 	takeExtensionLinks,
 } from "@oh-my-pi/pi-tui/text/markdown/index";
@@ -111,6 +119,10 @@ interface MarkdownNode extends UiNode {
 		textStyle: string | undefined;
 		schemes: readonly string[] | undefined;
 		look: MarkdownLook;
+		images: PaintImages | undefined;
+		cellsSupported: boolean;
+		cellKey: string;
+		touches: readonly MathImageTouch[] | undefined;
 		frame: ReplyFrame;
 	};
 }
@@ -119,7 +131,7 @@ function markdownRows(child: MarkdownNode, cx: PaintContext, thinking: boolean):
 	const props = propsOf<{ text: string; stream: boolean; tone: string }>(child);
 	const term = termOf<ProseTerm>(child);
 	const source = term.source ?? props.text ?? "";
-	const { width, theme, hyperlinks } = cx;
+	const { width, theme, hyperlinks, images } = cx;
 	const paddingX = terminalPaddingX();
 	const textStyle = thinking
 		? "thinkingText em"
@@ -127,6 +139,10 @@ function markdownRows(child: MarkdownNode, cx: PaintContext, thinking: boolean):
 	const schemes = thinking ? undefined : routedLinkSchemes();
 	const look = markdownLook();
 	const links = thinking ? undefined : term.links;
+	// Read image capabilities before cache lookup so reactive subscriptions stay active even without touches.
+	const cellsSupported = images?.cellsSupported() ?? false;
+	const rawCell = cellsSupported && images ? images.cell() : undefined;
+	const cellKey = rawCell ? `${Math.floor(rawCell.w)}x${Math.floor(rawCell.h)}` : "";
 	// A host link resolver can change its targets in place.
 	const cacheable = !props.stream && !links?.size;
 	if (cacheable) {
@@ -140,20 +156,27 @@ function markdownRows(child: MarkdownNode, cx: PaintContext, thinking: boolean):
 			last.hyperlinks === hyperlinks &&
 			last.textStyle === textStyle &&
 			last.schemes === schemes &&
-			last.look === look
-		)
+			last.look === look &&
+			last.images === images &&
+			last.cellsSupported === cellsSupported &&
+			last.cellKey === cellKey &&
+			replayMathTouches(last.touches, images)
+		) {
 			return last.frame;
+		}
 	}
-	let frame: ReplyFrame = renderMarkdownFrame(source, width, {
+	const rendered = renderMarkdownFrame(source, width, {
 		theme,
 		paddingX,
 		codeIndent: thinking ? undefined : 0,
 		textStyle,
 		stream: props.stream === true,
 		hyperlinks,
+		images,
 		linkTarget: links?.size ? href => links.get(href) : undefined,
 		linkSchemes: schemes?.length ? schemes : undefined,
 	});
+	let frame: ReplyFrame = rendered;
 	if (schemes?.length) {
 		const hits: Hit[] = [];
 		const rows = frame.rows.map((line, row) => {
@@ -164,7 +187,23 @@ function markdownRows(child: MarkdownNode, cx: PaintContext, thinking: boolean):
 		});
 		frame = { rows, stable: frame.stable, ...(hits.length > 0 ? { hits } : {}) };
 	}
-	if (cacheable) child[kCompleted] = { source, width, theme, paddingX, hyperlinks, textStyle, schemes, look, frame };
+	if (cacheable && !rendered.pendingMath) {
+		child[kCompleted] = {
+			source,
+			width,
+			theme,
+			paddingX,
+			hyperlinks,
+			textStyle,
+			schemes,
+			look,
+			images,
+			cellsSupported,
+			cellKey,
+			touches: rendered.mathTouches,
+			frame,
+		};
+	}
 	return frame;
 }
 

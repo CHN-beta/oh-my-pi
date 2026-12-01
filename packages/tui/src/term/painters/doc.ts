@@ -12,7 +12,7 @@ definePainter("doc", (node, cx) => {
 	const props = node.props() as TspDocProps;
 	if (cx.width <= 0) return EMPTY_BLOCK;
 	const theme = cx.theme;
-	const rows = props.text?.trim() ? renderMarkdown(props.text, cx.width, { theme }) : [];
+	const rows = props.text?.trim() ? renderMarkdown(props.text, cx.width, { theme, images: cx.images }) : [];
 	for (const comment of props.comments ?? []) {
 		rows.push("");
 		const quote = comment.quote.replace(/\s+/g, " ").trim();

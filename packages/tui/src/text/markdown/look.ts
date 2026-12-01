@@ -13,9 +13,11 @@ export interface MarkdownLook {
 	readonly linkUrls: boolean;
 	/** Draw code blocks (fenced and indented) as dashed hairlines instead of literal ``` rows (default off). */
 	readonly codeFrame?: boolean;
+	/** Render LaTeX math formulas as terminal images when Kitty placeholders are supported (default on). */
+	readonly math?: boolean;
 }
 
-const look = signal<MarkdownLook>({ colorful: true, mermaid: true, linkUrls: true, codeFrame: false });
+const look = signal<MarkdownLook>({ colorful: true, mermaid: true, linkUrls: true, codeFrame: false, math: true });
 
 /** The host's Markdown look (reactive); a new object on every change. */
 export function markdownLook(): MarkdownLook {
@@ -29,7 +31,8 @@ export function setMarkdownLook(next: MarkdownLook): void {
 		current.colorful !== next.colorful ||
 		current.mermaid !== next.mermaid ||
 		current.linkUrls !== next.linkUrls ||
-		(current.codeFrame ?? false) !== (next.codeFrame ?? false)
+		(current.codeFrame ?? false) !== (next.codeFrame ?? false) ||
+		(current.math ?? true) !== (next.math ?? true)
 	)
 		look.set(next);
 }
