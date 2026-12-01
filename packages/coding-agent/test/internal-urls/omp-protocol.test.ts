@@ -2,27 +2,34 @@ import { describe, expect, it } from "bun:test";
 import * as path from "node:path";
 import { InternalUrlRouter } from "@oh-my-pi/pi-coding-agent/internal-urls";
 import { getDocsDiskRoot } from "@oh-my-pi/pi-coding-agent/internal-urls/docs-index";
+import { OmpProtocolHandler } from "@oh-my-pi/pi-coding-agent/internal-urls/omp-protocol";
 
 describe("OmpProtocolHandler", () => {
-	it("treats omp://docs as the documentation root", async () => {
-		const resource = await InternalUrlRouter.instance().resolve("omp://docs");
+	it("is not registered on the default InternalUrlRouter", () => {
+		expect(InternalUrlRouter.instance().canHandle("omp://docs")).toBe(false);
+	});
+
+	it("treats omp://docs as the documentation root when registered", async () => {
+		const router = new InternalUrlRouter();
+		router.register(new OmpProtocolHandler());
+		const resource = await router.resolve("omp://docs");
 
 		expect(resource.content).toContain("# Documentation");
 		expect(resource.content).toContain("tools/read.md");
 	});
 
-	it("resolves docs-prefixed documentation paths", async () => {
-		const router = InternalUrlRouter.instance();
+	it("resolves docs-prefixed documentation paths when registered", async () => {
+		const router = new InternalUrlRouter();
+		router.register(new OmpProtocolHandler());
 		const direct = await router.resolve("omp://tools/read.md");
 		const prefixed = await router.resolve("omp://docs/tools/read.md");
-
 		expect(prefixed.content).toBe(direct.content);
 		expect(prefixed.content).toContain("# read");
 	});
 
 	it("locates a doc to the file the active corpus was read from", async () => {
-		const router = InternalUrlRouter.instance();
-		// A source checkout reads docs from disk; a bundled or embedded corpus
+		const router = new InternalUrlRouter();
+		router.register(new OmpProtocolHandler());
 		// (e.g. after `gen:bundle`) has no file and must never link.
 		const root = getDocsDiskRoot();
 		const onDisk = root === null ? undefined : path.join(root, "tools", "read.md");
@@ -35,8 +42,8 @@ describe("OmpProtocolHandler", () => {
 	});
 
 	it("never locates a URL that names no doc on disk", async () => {
-		const router = InternalUrlRouter.instance();
-
+		const router = new InternalUrlRouter();
+		router.register(new OmpProtocolHandler());
 		// The docs root is a listing, and an unknown doc has no file: linking it
 		// would open something `omp://` does not serve.
 		expect(router.locateSync("omp://")).toBeUndefined();

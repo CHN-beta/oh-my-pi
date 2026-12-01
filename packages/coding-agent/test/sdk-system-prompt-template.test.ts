@@ -66,7 +66,7 @@ describe("SDK systemPrompt replacements", () => {
 			},
 			MALFORMED,
 		);
-		expect(defaultPrompt.join("\n\n")).toContain("⁂ Tool Policy");
+		expect(defaultPrompt.join("\n\n")).toContain("§ Tool Policy");
 		expect(session.systemPrompt).toEqual(["callback replacement"]);
 	});
 

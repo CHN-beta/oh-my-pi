@@ -168,7 +168,7 @@ describe("system prompt templates", () => {
 			const { text } = await render(cwd);
 			// The literal wins without the template rendering; otherwise the bundled prompt applies.
 			expect(text.includes(LITERAL)).toBe(literal);
-			expect(text.includes("⁂ Tool Policy")).toBe(!literal);
+			expect(text.includes("§ Tool Policy")).toBe(!literal);
 			expect(text).not.toContain("TASK_BRANCH=");
 		});
 	});
