@@ -69,11 +69,12 @@ describe("system prompt workstation block", () => {
 			scenarioPath,
 			`import { setSystemTime } from "bun:test";
 import { renderDateCwdReminder } from ${source("session/date-cwd-reminder.ts")};
-import { formatLocalCalendarDate } from ${source("utils/local-date.ts")};
+import { formatLocalDateTime } from ${source("utils/local-date.ts")};
 setSystemTime(new Date("2026-07-01T03:15:00Z"));
-const reminder = renderDateCwdReminder(formatLocalCalendarDate(), "/cwd");
+const reminder = renderDateCwdReminder(formatLocalDateTime().formatted, "/cwd");
 setSystemTime();
-if (!reminder.includes("Today: 2026-06-30") || reminder.includes("Today: 2026-07-01")) throw new Error(reminder);
+const expected = "Current time: 2026-06-30 20:15 (America/Los_Angeles, UTC-07:00)";
+if (!reminder.includes(expected) || reminder.includes("2026-07-01")) throw new Error(reminder);
 `,
 		);
 		const child = Bun.spawn([process.execPath, scenarioPath], {

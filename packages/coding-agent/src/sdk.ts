@@ -390,7 +390,7 @@ import { resolveActiveRepoContext } from "./utils/active-repo-context";
 import { EventBus } from "./utils/event-bus";
 import { normalizeProviderContextImagesForModel } from "./utils/image-loading";
 import { ImageDescriptions } from "./utils/image-vision-fallback";
-import { formatLocalCalendarDate } from "./utils/local-date";
+import { formatLocalDateTime } from "./utils/local-date";
 import { normalizePromptPath } from "./utils/prompt-path";
 import { buildNamedToolChoice } from "./utils/tool-choice";
 import { VibeSessionRegistry } from "./vibe/runtime";
@@ -5050,7 +5050,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				// their tool-schema prefix cache (#7404).
 				return dateCwdReminder.transform(
 					transformed,
-					formatLocalCalendarDate(),
+					formatLocalDateTime(),
 					normalizePromptPath(sessionManager.getCwd()),
 				);
 			};

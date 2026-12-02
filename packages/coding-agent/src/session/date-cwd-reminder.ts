@@ -18,6 +18,7 @@ import { isPerCallContextMessage, markPerCallContextMessage } from "@oh-my-pi/pi
 import { isRecord, prompt } from "@oh-my-pi/pi-utils";
 import dateCwdReminderTemplate from "../prompts/system/date-cwd-reminder.md" with { type: "text" };
 import type { SessionEntry } from "./session-entries";
+import type { LocalDateTime } from "../utils/local-date";
 
 /** Renders the reminder text for the given local calendar date and cwd. */
 export function renderDateCwdReminder(date: string, cwd: string): string {
@@ -190,11 +191,26 @@ interface AnchoredControl {
 }
 
 /** Everything the injector remembers about one conversation. */
+const REMINDER_CALENDAR_DATE = /\b(\d{4}-\d{2}-\d{2})\b/;
+const REMINDER_CWD = /working directory: '(.*)'\./;
+
+function parseReminderMeta(reminder: string | undefined): { calendarDate: string; cwd: string } {
+	if (!reminder) return { calendarDate: "", cwd: "" };
+	return {
+		calendarDate: REMINDER_CALENDAR_DATE.exec(reminder)?.[1] ?? "",
+		cwd: REMINDER_CWD.exec(reminder)?.[1] ?? "",
+	};
+}
+
 interface RootState {
 	/** The journal's name for this conversation: its first turn's key when it began. */
 	conversation: string;
 	/** The reminder the conversation was last sent. */
 	reminder: string | undefined;
+	/** Calendar date (YYYY-MM-DD) of the last sent reminder. */
+	lastCalendarDate: string;
+	/** Working directory of the last sent reminder. */
+	lastCwd: string;
 	injections: Map<string, Injection>;
 	controls: AnchoredControl[];
 	seen: Set<string>;
@@ -248,15 +264,20 @@ export class DateCwdReminderInjector {
 	}
 
 	/** Apply the current reminder while preserving all earlier injected bytes. */
-	transform(context: Context, date: string, cwd: string): Context {
+	transform(context: Context, currentDateTime: LocalDateTime | string, cwd: string): Context {
 		if (!context.systemPrompt || context.systemPrompt.length === 0 || context.messages.length === 0) return context;
 		const scope = this.#journal?.scope?.();
 		if (scope !== this.#scope) {
 			this.#states.clear();
 			this.#scope = scope;
 		}
-		const reminder = renderDateCwdReminder(date, cwd);
-		const messages = this.#inject(context.messages, reminder);
+		const formatted = typeof currentDateTime === "string" ? currentDateTime : currentDateTime.formatted;
+		const calendarDate =
+			typeof currentDateTime === "string"
+				? (REMINDER_CALENDAR_DATE.exec(currentDateTime)?.[1] ?? currentDateTime)
+				: currentDateTime.calendarDate;
+		const reminder = renderDateCwdReminder(formatted, cwd);
+		const messages = this.#inject(context.messages, reminder, calendarDate, cwd);
 		return messages === context.messages ? context : { ...context, messages };
 	}
 
@@ -372,6 +393,8 @@ export class DateCwdReminderInjector {
 		root: string,
 		firstUser: UserMessage,
 		reminder: string,
+		calendarDate: string,
+		cwd: string,
 		predecessor: { root: string; state: RootState } | undefined,
 	): RootState {
 		const previous = predecessor?.state;
@@ -384,6 +407,8 @@ export class DateCwdReminderInjector {
 		const state: RootState = {
 			conversation: recreated ? predecessor.state.conversation : root,
 			reminder: recreated ? predecessor.state.reminder : reminder,
+			lastCalendarDate: recreated ? predecessor.state.lastCalendarDate : calendarDate,
+			lastCwd: recreated ? predecessor.state.lastCwd : cwd,
 			injections: new Map(previous?.injections),
 			controls: previous ? [...previous.controls] : [],
 			seen: new Set(previous?.seen),
@@ -405,6 +430,9 @@ export class DateCwdReminderInjector {
 				injected: injectReminder(firstUser, previousFirst.reminder),
 			});
 			state.reminder = this.#carriedReminder(state, keys) ?? previousFirst.reminder;
+			const meta = parseReminderMeta(state.reminder);
+			state.lastCalendarDate = meta.calendarDate;
+			state.lastCwd = meta.cwd;
 			// One conversation under a new first-turn key: the old key is never sent again.
 			this.#states.delete(predecessor.root);
 			return state;
@@ -458,6 +486,8 @@ export class DateCwdReminderInjector {
 		const state: RootState = {
 			conversation,
 			reminder: undefined,
+			lastCalendarDate: "",
+			lastCwd: "",
 			injections: new Map(),
 			controls: [],
 			seen: new Set(),
@@ -499,6 +529,9 @@ export class DateCwdReminderInjector {
 		state.controls = state.controls.filter(control => indexOf.has(control.anchor));
 		for (let index = 0; index <= lastSent; index++) state.seen.add(keys[index]!);
 		state.reminder = this.#carriedReminder(state, keys);
+		const meta = parseReminderMeta(state.reminder);
+		state.lastCalendarDate = meta.calendarDate;
+		state.lastCwd = meta.cwd;
 		return state;
 	}
 
@@ -561,10 +594,15 @@ export class DateCwdReminderInjector {
 			control.anchor = anchor;
 			moved = true;
 		}
-		if (moved) state.reminder = this.#carriedReminder(state, keys) ?? state.reminder;
+		if (moved) {
+			state.reminder = this.#carriedReminder(state, keys) ?? state.reminder;
+			const meta = parseReminderMeta(state.reminder);
+			state.lastCalendarDate = meta.calendarDate;
+			state.lastCwd = meta.cwd;
+		}
 	}
 
-	#inject(messages: Message[], reminder: string): Message[] {
+	#inject(messages: Message[], reminder: string, calendarDate: string, cwd: string): Message[] {
 		// The root is the first persistent user turn: a per-call one (a context hook's bootstrap) need
 		// not come back, and the turn after it would then take a second first reminder. A request of
 		// per-call turns only (a side question on an empty history) still gets the reminder.
@@ -577,14 +615,20 @@ export class DateCwdReminderInjector {
 		let state = this.#states.get(root);
 		if (state) {
 			this.#followOrdinals(state, counts, false);
-			state.reminder = this.#carriedReminder(state, keys) ?? state.reminder;
+			const carried = this.#carriedReminder(state, keys);
+			if (carried !== undefined && carried !== state.reminder) {
+				state.reminder = carried;
+				const meta = parseReminderMeta(carried);
+				state.lastCalendarDate = meta.calendarDate;
+				state.lastCwd = meta.cwd;
+			}
 		} else {
 			// A conversation this injector serves already shares turns with this one (a compaction, a
 			// re-created first turn): continue it in memory. Only a conversation it has never seen
 			// reads the journal.
 			const predecessor = this.#predecessorOf(keys);
 			const restored = predecessor ? undefined : this.#restoredRootState(messages, keys, counts, root, firstUser);
-			state = restored ?? this.#newRootState(keys, counts, root, firstUser, reminder, predecessor);
+			state = restored ?? this.#newRootState(keys, counts, root, firstUser, reminder, calendarDate, cwd, predecessor);
 			if (restored) this.#moveLegacyControls(restored, messages, keys, root);
 		}
 		this.#activate(root, state);
@@ -614,7 +658,6 @@ export class DateCwdReminderInjector {
 					break;
 				}
 			}
-			const turnIndex = newUser ?? (lastTurn >= 0 ? lastTurn : messages.length - 1);
 			if (newUser !== undefined) {
 				const message = messages[newUser] as UserMessage;
 				state.injections.set(keys[newUser]!, {
@@ -622,17 +665,30 @@ export class DateCwdReminderInjector {
 					source: message,
 					injected: injectReminder(message, reminder),
 				});
-			} else {
+				this.#journal?.record({
+					conversation: state.conversation,
+					// The journal names the first turn after its conversation: a hook may re-create it under a new key.
+					turn: newUser === firstIndex ? state.conversation : keys[newUser]!,
+					reminder,
+					placement: "prefix",
+				});
+				state.reminder = reminder;
+				state.lastCalendarDate = calendarDate;
+				state.lastCwd = cwd;
+			} else if (calendarDate !== state.lastCalendarDate || cwd !== state.lastCwd) {
+				const turnIndex = lastTurn >= 0 ? lastTurn : messages.length - 1;
 				state.controls.push({ anchor: keys[turnIndex]!, message: createReminderControl(reminder) });
+				this.#journal?.record({
+					conversation: state.conversation,
+					// The journal names the first turn after its conversation: a hook may re-create it under a new key.
+					turn: turnIndex === firstIndex ? state.conversation : keys[turnIndex]!,
+					reminder,
+					placement: "control",
+				});
+				state.reminder = reminder;
+				state.lastCalendarDate = calendarDate;
+				state.lastCwd = cwd;
 			}
-			this.#journal?.record({
-				conversation: state.conversation,
-				// The journal names the first turn after its conversation: a hook may re-create it under a new key.
-				turn: turnIndex === firstIndex ? state.conversation : keys[turnIndex]!,
-				reminder,
-				placement: newUser === undefined ? "control" : "prefix",
-			});
-			state.reminder = reminder;
 		}
 
 		const controlsByAnchor = new Map<string, Message[]>();

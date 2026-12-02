@@ -25,7 +25,11 @@ import {
 	renderDateCwdReminder,
 } from "@oh-my-pi/pi-coding-agent/session/date-cwd-reminder";
 import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
-import { formatLocalCalendarDate } from "@oh-my-pi/pi-coding-agent/utils/local-date";
+import {
+	formatLocalCalendarDate,
+	formatLocalDateTime,
+	type LocalDateTime,
+} from "@oh-my-pi/pi-coding-agent/utils/local-date";
 import { normalizePromptPath } from "@oh-my-pi/pi-coding-agent/utils/prompt-path";
 import { TempDir } from "@oh-my-pi/pi-utils";
 import { createAssistantMessage as ai } from "./helpers/agent-session-setup";
@@ -49,8 +53,12 @@ const toolResult = (text: string, timestamp: number, toolCallId = "call-1"): Mes
 	isError: false,
 	timestamp,
 });
-const send = (injector: DateCwdReminderInjector, messages: Message[], date: string, systemPrompt = ["system"]) =>
-	injector.transform({ systemPrompt, messages }, date, "/work");
+const send = (
+	injector: DateCwdReminderInjector,
+	messages: Message[],
+	date: LocalDateTime | string,
+	systemPrompt = ["system"],
+) => injector.transform({ systemPrompt, messages }, date, "/work");
 const datesIn = (messages: Message[]) =>
 	messages.flatMap(message => JSON.stringify(message.content).match(/2026-08-1\d/) ?? []);
 
@@ -683,6 +691,70 @@ describe("DateCwdReminderInjector", () => {
 			},
 		);
 	});
+
+	it("skips developer control when only the minute advances inside a tool loop", () => {
+		const injector = new DateCwdReminderInjector();
+		const t1: LocalDateTime = {
+			calendarDate: D14,
+			formatted: `${D14} 10:00 (Asia/Shanghai, UTC+08:00)`,
+		};
+		const t2: LocalDateTime = {
+			calendarDate: D14,
+			formatted: `${D14} 10:05 (Asia/Shanghai, UTC+08:00)`,
+		};
+		const u1 = user("hi", 1);
+		const r1 = send(injector, [u1], t1);
+		const r2 = send(injector, [u1, ai("calling tool"), toolResult("ok", 2)], t2);
+
+		expect(r2.messages).toHaveLength(3);
+		expect(r2.messages.some(isDateCwdReminderControl)).toBe(false);
+		expect(r2.messages[0]?.content).toBe(prefixed(t1.formatted, "hi"));
+		expectAppendOnly([wire(r1.messages), wire(r2.messages)]);
+	});
+
+	it("attaches updated HH:MM and timezone to each new user turn while keeping earlier user turns byte-identical", () => {
+		const injector = new DateCwdReminderInjector();
+		const t1: LocalDateTime = {
+			calendarDate: D14,
+			formatted: `${D14} 10:00 (Asia/Shanghai, UTC+08:00)`,
+		};
+		const t2: LocalDateTime = {
+			calendarDate: D14,
+			formatted: `${D14} 10:05 (Asia/Shanghai, UTC+08:00)`,
+		};
+		const u1 = user("first", 1);
+		const a1 = ai("reply");
+		const u2 = user("second", 2);
+		const r1 = send(injector, [u1], t1);
+		const r2 = send(injector, [u1, a1, u2], t2);
+
+		expect(r2.messages).toHaveLength(3);
+		expect(r2.messages.some(isDateCwdReminderControl)).toBe(false);
+		expect(r2.messages[0]?.content).toBe(prefixed(t1.formatted, "first"));
+		expect(r2.messages[2]?.content).toBe(prefixed(t2.formatted, "second"));
+		expect(r2.messages[2]?.content).toContain(`Current time: ${t2.formatted}`);
+		expectAppendOnly([wire(r1.messages), wire(r2.messages)]);
+	});
+
+	it("appends a developer control when a tool loop crosses midnight", () => {
+		const injector = new DateCwdReminderInjector();
+		const t1: LocalDateTime = {
+			calendarDate: D14,
+			formatted: `${D14} 23:59 (Asia/Shanghai, UTC+08:00)`,
+		};
+		const t2: LocalDateTime = {
+			calendarDate: D15,
+			formatted: `${D15} 00:01 (Asia/Shanghai, UTC+08:00)`,
+		};
+		const u1 = user("hi", 1);
+		const r1 = send(injector, [u1], t1);
+		const r2 = send(injector, [u1, ai("calling tool"), toolResult("ok", 2)], t2);
+
+		expect(r2.messages).toHaveLength(4);
+		expect(r2.messages.filter(isDateCwdReminderControl)).toHaveLength(1);
+		expect(wire(r2.messages).at(-1)).toBe(control(t2.formatted));
+		expectAppendOnly([wire(r1.messages), wire(r2.messages)]);
+	});
 });
 
 type Script = (request: number, stream: AssistantMessageEventStream, session: AgentSession) => void;
@@ -792,6 +864,7 @@ describe("date-cwd reminder on the provider wire", () => {
 		expect(firstUser.role).toBe("user");
 		const firstText = JSON.stringify(firstUser.content);
 		expect(firstText).toContain("<system-reminder>");
+		expect(firstText).toContain("Current time:");
 		expect(firstText).toContain(formatLocalCalendarDate());
 		expect(firstText).toContain(normalizePromptPath(tempDir.path()));
 
@@ -822,7 +895,7 @@ describe("date-cwd reminder on the provider wire", () => {
 		const steerIndex = contexts[1]!.messages.findLastIndex(message => message.role === "user");
 		expect(requests[1]![steerIndex]).toContain("steered");
 		expectAppendOnly(requests.slice(1));
-		const reminder = control(D15, normalizePromptPath(tempDir.path()));
+		const reminder = control(formatLocalDateTime(new Date(2026, 7, 15, 0, 1)).formatted, normalizePromptPath(tempDir.path()));
 		expect(requests[2]!.at(-1)).toBe(reminder);
 		expect(requests[4]!.filter(message => message === reminder)).toHaveLength(1);
 	});
@@ -872,7 +945,14 @@ describe("date-cwd reminder on the provider wire", () => {
 			// The turns the provider already saw are resent byte-for-byte; the new value rides on the new turn.
 			expectAppendOnly(requests);
 			expect(contexts[1]!.messages.at(-1)?.content).toEqual([
-				{ type: "text", text: renderDateCwdReminder(change === "date" ? D15 : D14, normalizePromptPath(cwd)) },
+				{
+					type: "text",
+					text: renderDateCwdReminder(
+						formatLocalDateTime(change === "date" ? new Date(2026, 7, 15, 0, 1) : new Date(2026, 7, 14, 23, 59))
+							.formatted,
+						normalizePromptPath(cwd),
+					),
+				},
 				{ type: "text", text: "second" },
 			]);
 		},
@@ -902,7 +982,7 @@ describe("date-cwd reminder on the provider wire", () => {
 		const requests = sent();
 		expect(requests[0]![0]).toContain("BOOTSTRAP");
 		expectAppendOnly(requests);
-		const reminder = control(D15, normalizePromptPath(tempDir.path()));
+		const reminder = control(formatLocalDateTime(new Date(2026, 7, 15, 0, 1)).formatted, normalizePromptPath(tempDir.path()));
 		expect(requests[2]!.at(-1)).toBe(reminder);
 		expect(requests[3]!.filter(message => message === reminder)).toHaveLength(1);
 	});
@@ -993,7 +1073,7 @@ describe("date-cwd reminder on the provider wire", () => {
 			wire(context.messages.filter(message => !isPerCallContextMessage(message))),
 		);
 		expectAppendOnly(history);
-		const reminder = control(D15, normalizePromptPath(tempDir.path()));
+		const reminder = control(formatLocalDateTime(new Date(2026, 7, 15, 0, 1)).formatted, normalizePromptPath(tempDir.path()));
 		expect(history[4]!.filter(message => message === reminder)).toHaveLength(1);
 	});
 
@@ -1015,7 +1095,13 @@ describe("date-cwd reminder on the provider wire", () => {
 		expect(contexts).toHaveLength(2);
 		expectAppendOnly(sent());
 		expect(contexts[1]!.messages.at(-1)?.content).toEqual([
-			{ type: "text", text: renderDateCwdReminder(D16, normalizePromptPath(tempDir.path())) },
+			{
+				type: "text",
+				text: renderDateCwdReminder(
+					formatLocalDateTime(new Date(2026, 7, 16, 10)).formatted,
+					normalizePromptPath(tempDir.path()),
+				),
+			},
 			{ type: "text", text: "second" },
 		]);
 	});
