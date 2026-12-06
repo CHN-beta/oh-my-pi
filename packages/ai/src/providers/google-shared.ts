@@ -11,6 +11,7 @@ import * as AIError from "../error";
 import type {
 	Api,
 	AssistantMessage,
+	AudioContent,
 	Context,
 	FetchImpl,
 	ImageContent,
@@ -26,6 +27,7 @@ import type {
 } from "../types";
 import { shouldSendServiceTier } from "../types";
 import { normalizeSystemPrompts, normalizeToolCallId } from "../utils";
+import { isUnresolvedBlobRef, UNRESOLVED_BLOB_AUDIO_PLACEHOLDER } from "../utils/blob-ref";
 import { AssistantMessageEventStream } from "../utils/event-stream";
 import type { RawHttpRequestDump } from "../utils/http-inspector";
 import { armPreResponseTimeout, getStreamFirstEventTimeoutMs, getStreamIdleTimeoutMs } from "../utils/idle-iterator";
@@ -44,7 +46,12 @@ import type {
 	UsageMetadata,
 } from "./google-types";
 import { transformMessages } from "./transform-messages";
-import { NON_VISION_IMAGE_PLACEHOLDER } from "./vision-guard";
+import {
+	joinTextWithMediaPlaceholders,
+	NON_AUDIO_PLACEHOLDER,
+	NON_VISION_IMAGE_PLACEHOLDER,
+	normalizeAudioMimeType,
+} from "./vision-guard";
 import { assertStreamSucceeded, failStream, finishStream } from "./assistant-stream";
 
 export type {
@@ -65,6 +72,16 @@ function convertGoogleImagePart(image: ImageContent): Part {
 	return image.url
 		? { fileData: { fileUri: image.url, mimeType: image.mimeType } }
 		: { inlineData: { mimeType: image.mimeType, data: image.data } };
+}
+
+function convertGoogleAudioPart(audio: AudioContent): Part {
+	if (audio.providerFile?.provider === "google" && audio.providerFile.uri) {
+		return { fileData: { fileUri: audio.providerFile.uri, mimeType: normalizeAudioMimeType(audio.mimeType) } };
+	}
+	if (isUnresolvedBlobRef(audio.data)) {
+		return { text: UNRESOLVED_BLOB_AUDIO_PLACEHOLDER };
+	}
+	return { inlineData: { mimeType: normalizeAudioMimeType(audio.mimeType), data: audio.data } };
 }
 
 /**
@@ -241,21 +258,34 @@ export function convertMessages<T extends GoogleApiType>(model: Model<T>, contex
 				});
 			} else {
 				const supportsImages = model.input.includes("image");
+				const supportsAudio = model.input.includes("audio");
 				const parts: Part[] = [];
 				let omittedImages = false;
+				let omittedAudio = false;
 				for (const item of msg.content) {
 					if (item.type === "text") {
 						const text = item.text.toWellFormed();
 						if (text.trim().length === 0) continue;
 						parts.push({ text });
-					} else if (supportsImages) {
-						parts.push(convertGoogleImagePart(item));
-					} else {
-						omittedImages = true;
+					} else if (item.type === "image") {
+						if (supportsImages) {
+							parts.push(convertGoogleImagePart(item));
+						} else {
+							omittedImages = true;
+						}
+					} else if (item.type === "audio") {
+						if (supportsAudio) {
+							parts.push(convertGoogleAudioPart(item));
+						} else {
+							omittedAudio = true;
+						}
 					}
 				}
 				if (omittedImages) {
 					parts.push({ text: NON_VISION_IMAGE_PLACEHOLDER });
+				}
+				if (omittedAudio) {
+					parts.push({ text: NON_AUDIO_PLACEHOLDER });
 				}
 				if (parts.length === 0) continue;
 				contents.push({
@@ -334,30 +364,46 @@ export function convertMessages<T extends GoogleApiType>(model: Model<T>, contex
 				parts,
 			});
 		} else if (msg.role === "toolResult") {
-			// Extract text and image content
+			// Extract text, image, and audio content
 			const supportsImages = model.input.includes("image");
+			const supportsAudio = model.input.includes("audio");
 			const textContent = msg.content.filter((c): c is TextContent => c.type === "text");
 			const textResult = textContent.map(c => c.text).join("\n");
 			const imageContent = supportsImages ? msg.content.filter((c): c is ImageContent => c.type === "image") : [];
+			const audioContent = supportsAudio ? msg.content.filter((c): c is AudioContent => c.type === "audio") : [];
 			const omittedImages = !supportsImages && msg.content.some((c): c is ImageContent => c.type === "image");
+			const omittedAudio = !supportsAudio && msg.content.some((c): c is AudioContent => c.type === "audio");
 
 			const hasText = textResult.length > 0;
 			const hasImages = imageContent.length > 0;
+			const hasAudio = audioContent.length > 0;
+			const hasMedia = hasImages || hasAudio;
 
-			// Gemini 3+ models support multimodal function responses with images nested inside
-			// functionResponse.parts. Gemini < 3 still needs a separate user image turn.
+			// Gemini 3+ models support multimodal function responses with media nested inside
+			// functionResponse.parts. Gemini < 3 still needs a separate user media turn.
 			const modelSupportsMultimodalFunctionResponse = model.compat.multimodalFunctionResponse;
 
-			// Use "output" key for success, "error" key for errors as per SDK documentation
-			const responseValue = omittedImages
-				? [hasText ? textResult.toWellFormed() : "", NON_VISION_IMAGE_PLACEHOLDER].filter(Boolean).join("\n")
-				: hasText
-					? textResult.toWellFormed()
+			const fallbackText =
+				hasImages && hasAudio
+					? "(see attached media)"
 					: hasImages
 						? "(see attached image)"
-						: "";
+						: hasAudio
+							? "(see attached audio)"
+							: "";
+			// Use "output" key for success, "error" key for errors as per SDK documentation
+			const responseValue =
+				omittedImages || omittedAudio
+					? joinTextWithMediaPlaceholders(
+							hasText ? textResult.toWellFormed() : fallbackText,
+							omittedImages,
+							omittedAudio,
+						)
+					: hasText
+						? textResult.toWellFormed()
+						: fallbackText;
 
-			const imageParts = imageContent.map(convertGoogleImagePart);
+			const mediaParts = [...imageContent.map(convertGoogleImagePart), ...audioContent.map(convertGoogleAudioPart)];
 
 			const includeId = model.compat.supportsFunctionPartId;
 			const emittedName = emittedToolCallNames.get(msg.toolCallId);
@@ -365,7 +411,7 @@ export function convertMessages<T extends GoogleApiType>(model: Model<T>, contex
 				functionResponse: {
 					name: emittedName ?? msg.toolName,
 					response: msg.isError ? { error: responseValue } : { output: responseValue },
-					...(hasImages && modelSupportsMultimodalFunctionResponse && { parts: imageParts }),
+					...(hasMedia && modelSupportsMultimodalFunctionResponse && { parts: mediaParts }),
 					...(includeId ? { id: msg.toolCallId } : {}),
 				},
 			};
@@ -383,11 +429,14 @@ export function convertMessages<T extends GoogleApiType>(model: Model<T>, contex
 				});
 			}
 
-			// For Gemini < 3, buffer images for a separate user message after the functionResponse turn
-			if (hasImages && !modelSupportsMultimodalFunctionResponse) {
+			// For Gemini < 3, buffer media for a separate user message after the functionResponse turn
+			if (hasMedia && !modelSupportsMultimodalFunctionResponse) {
 				pendingToolImages.push({
 					ordinal: callOrder.ordinal(msg.toolCallId),
-					parts: [{ text: "Tool result image:" }, ...imageParts],
+					parts: [
+						{ text: hasImages && hasAudio ? "Tool result media:" : hasAudio ? "Tool result audio:" : "Tool result image:" },
+						...mediaParts,
+					],
 				});
 			}
 		}

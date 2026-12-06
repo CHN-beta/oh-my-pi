@@ -30,6 +30,7 @@ export interface RpcCommandSpec {
 }
 
 const IMAGES = doc("ImageContent[]", "Images attached to the message.");
+const AUDIO = doc("AudioContent[]", "Audio clips attached to the message.");
 
 export const rpcCommands: readonly RpcCommandSpec[] = [
 	{
@@ -41,12 +42,12 @@ export const rpcCommands: readonly RpcCommandSpec[] = [
 	{
 		name: "prompt",
 		doc: "Submit a prompt; acknowledged once admitted, completed by its `prompt_result`.",
-		params: { message: "string", "images?": IMAGES, "streamingBehavior?": "StreamingBehavior" },
+		params: { message: "string", "images?": IMAGES, "audio?": AUDIO, "streamingBehavior?": "StreamingBehavior" },
 		result: "PromptAck",
 		completion: "prompt_result",
 	},
-	{ name: "steer", doc: "Queue a steering message.", params: { message: "string", "images?": IMAGES } },
-	{ name: "follow_up", doc: "Queue a follow-up message.", params: { message: "string", "images?": IMAGES } },
+	{ name: "steer", doc: "Queue a steering message.", params: { message: "string", "images?": IMAGES, "audio?": AUDIO } },
+	{ name: "follow_up", doc: "Queue a follow-up message.", params: { message: "string", "images?": IMAGES, "audio?": AUDIO } },
 	{
 		name: "remove_queued_message",
 		doc: "Remove one pending queued message by its queue-chip text.",
@@ -63,7 +64,7 @@ export const rpcCommands: readonly RpcCommandSpec[] = [
 	{
 		name: "abort_and_prompt",
 		doc: "Abort the current run and submit a prompt; completed by its `prompt_result`.",
-		params: { message: "string", "images?": IMAGES },
+		params: { message: "string", "images?": IMAGES, "audio?": AUDIO },
 		completion: "prompt_result",
 	},
 	{

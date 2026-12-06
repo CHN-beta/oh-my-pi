@@ -36,6 +36,17 @@ export interface ImageContent {
 	providerFile?: Record<string, unknown>;
 }
 
+/** Inline audio; also the shape hosts send with prompts. */
+export interface AudioContent {
+	type: "audio";
+	/** Base64-encoded audio bytes. */
+	data: string;
+	mimeType: string;
+	durationMs?: number;
+	filename?: string;
+	providerFile?: Record<string, unknown>;
+}
+
 export interface ToolCall {
 	type: "toolCall";
 	id: string;
@@ -60,7 +71,7 @@ export interface AnthropicServerToolContent {
 	block: Record<string, unknown>;
 }
 
-export type UserContent = TextContent | ImageContent;
+export type UserContent = TextContent | ImageContent | AudioContent;
 
 /** Message content: plain text or content blocks. */
 export type MessageContent = string | UserContent[];
@@ -230,6 +241,7 @@ export interface FileMentionItem {
 	byteSize?: number;
 	skippedReason?: "tooLarge" | "binary";
 	image?: ImageContent;
+	audio?: AudioContent;
 }
 
 export interface FileMentionMessage {
@@ -365,7 +377,7 @@ export interface ModelInfo {
 	provider: string;
 	baseUrl: string;
 	reasoning: boolean;
-	/** Accepted input modalities, e.g. `text`, `image`. */
+	/** Accepted input modalities, e.g. `text`, `image`, `audio`. */
 	input: string[];
 	cost: ModelCost;
 	/** Null when the provider does not report a limit. */
@@ -1665,6 +1677,8 @@ export interface PromptParams {
 	message: string;
 	/** Images attached to the message. */
 	images?: ImageContent[];
+	/** Audio clips attached to the message. */
+	audio?: AudioContent[];
 	streamingBehavior?: StreamingBehavior;
 }
 
@@ -1672,12 +1686,16 @@ export interface SteerParams {
 	message: string;
 	/** Images attached to the message. */
 	images?: ImageContent[];
+	/** Audio clips attached to the message. */
+	audio?: AudioContent[];
 }
 
 export interface FollowUpParams {
 	message: string;
 	/** Images attached to the message. */
 	images?: ImageContent[];
+	/** Audio clips attached to the message. */
+	audio?: AudioContent[];
 }
 
 export interface RemoveQueuedMessageParams {
@@ -1693,6 +1711,8 @@ export interface AbortAndPromptParams {
 	message: string;
 	/** Images attached to the message. */
 	images?: ImageContent[];
+	/** Audio clips attached to the message. */
+	audio?: AudioContent[];
 }
 
 export interface AbortAndDeliverQueueResult {

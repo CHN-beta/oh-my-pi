@@ -87,7 +87,7 @@ declare module "../types" {
 }
 export type ConvertToLlm = (messages: AgentMessage[]) => Message[];
 
-function getPrunedToolResultContent(message: ToolResultMessage): (TextContent | ImageContent)[] {
+function getPrunedToolResultContent(message: ToolResultMessage): ToolResultMessage["content"] {
 	if (message.prunedAt === undefined) {
 		return message.content;
 	}
@@ -96,7 +96,7 @@ function getPrunedToolResultContent(message: ToolResultMessage): (TextContent | 
 	const firstTextIndex = message.content.findIndex(content => content.type === "text");
 	if (firstTextIndex < 0) return [{ type: "text", text }, ...message.content];
 
-	const content: (TextContent | ImageContent)[] = [];
+	const content: ToolResultMessage["content"] = [];
 	for (let index = 0; index < message.content.length; index++) {
 		const block = message.content[index];
 		if (block.type !== "text") content.push(block);

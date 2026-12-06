@@ -320,7 +320,7 @@ function redactShareEntry(
 		case "custom_message":
 			return {
 				...entry,
-				content: redactShareContent(o, entry.content, sharedRegexSecretValues),
+				content: redactShareContent(o, entry.content, sharedRegexSecretValues) as typeof entry.content,
 				details: undefined,
 			};
 		case "custom":
@@ -361,9 +361,9 @@ function redactShareEntry(
 
 function redactShareContent(
 	o: SecretObfuscator,
-	content: string | (TextContent | ImageContent)[],
+	content: string | readonly (TextContent | ImageContent | { type: "audio"; data: string; mimeType: string })[],
 	sharedRegexSecretValues: ReadonlySet<string>,
-): string | (TextContent | ImageContent)[] {
+): string | (TextContent | ImageContent | { type: "audio"; data: string; mimeType: string })[] {
 	if (typeof content === "string") return o.obfuscate(content, sharedRegexSecretValues);
 	return content.map(block =>
 		block.type === "text" ? { ...block, text: o.obfuscate(block.text, sharedRegexSecretValues) } : block,
@@ -418,7 +418,7 @@ function redactShareMessage(
 			return {
 				...message,
 				details: undefined,
-				content: redactShareContent(o, message.content, sharedRegexSecretValues) as (TextContent | ImageContent)[],
+				content: redactShareContent(o, message.content, sharedRegexSecretValues) as typeof message.content,
 			};
 		case "assistant":
 			// Drop opaque provider-replay state (encrypted reasoning / native history) the viewer

@@ -226,11 +226,13 @@ function transformTextBlock(block: TextContent, transform: GlyphTextTransform): 
 	return text === block.text ? block : { ...block, text };
 }
 
-function transformTextBlocks(
-	content: Array<TextContent | ImageContent>,
+function transformTextBlocks<T extends { type: string }>(
+	content: T[],
 	transform: GlyphTextTransform,
-): Array<TextContent | ImageContent> {
-	return mapChangedBlocks(content, block => (block.type === "text" ? transformTextBlock(block, transform) : block));
+): T[] {
+	return mapChangedBlocks(content, block =>
+		block.type === "text" ? (transformTextBlock(block as unknown as TextContent, transform) as unknown as T) : block,
+	);
 }
 
 function transformAssistantContent(

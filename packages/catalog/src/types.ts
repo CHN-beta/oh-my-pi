@@ -45,6 +45,8 @@ export type ModelKind = (typeof MODEL_KINDS)[number];
 /** Kinds a provider maps to a runner transport through `kind-apis` in its KDL; discovery drops rows of these kinds when the provider declares no API. */
 export const KIND_API_KINDS = ["image", "tts", "stt", "embedding", "rerank", "video"] as const;
 export type KindApiKind = (typeof KIND_API_KINDS)[number];
+/** Input modality accepted by a chat model. */
+export type InputModality = "text" | "image" | "audio";
 /** Grounding transport available to chat models selected by the web role. */
 export type WebSearchGrounding = "gemini" | "anthropic" | "codex" | "xai" | "openrouter" | "openai";
 /** Non-chat runner protocols accepted by catalog seeds, outside the chat dispatch union. */
@@ -1730,7 +1732,7 @@ export interface Model<TApi extends Api = Api> {
 	 * the consumer's fallback policy.
 	 */
 	tokenizer?: ModelTokenizer;
-	input: ("text" | "image")[];
+	input: InputModality[];
 	/**
 	 * Decoder family used for image inputs when it has narrower format support
 	 * than OMP's general image pipeline. `stb` local backends reject WebP.

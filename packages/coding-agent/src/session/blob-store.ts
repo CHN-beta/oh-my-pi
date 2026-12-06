@@ -346,16 +346,42 @@ export async function externalizeImageData(
 	if (isBlobRef(base64Data)) return base64Data;
 	const buffer = Buffer.from(base64Data, "base64");
 	const { ref } = await blobStore.put(buffer, {
-		extension: blobExtensionForImageMimeType(mimeType),
+		extension: blobExtensionForMediaMimeType(mimeType),
 	});
 	return ref;
+}
+
+const AUDIO_MIME_EXTENSIONS: Record<string, string> = {
+	"audio/mpeg": "mp3",
+	"audio/mp3": "mp3",
+	"audio/wav": "wav",
+	"audio/x-wav": "wav",
+	"audio/wave": "wav",
+	"audio/webm": "webm",
+	"audio/ogg": "ogg",
+	"audio/mp4": "m4a",
+	"audio/x-m4a": "m4a",
+	"audio/m4a": "m4a",
+	"audio/aac": "aac",
+	"audio/flac": "flac",
+	"audio/x-flac": "flac",
+	"audio/aiff": "aiff",
+	"audio/x-aiff": "aiff",
+	"audio/opus": "opus",
+};
+
+function blobExtensionForMediaMimeType(mimeType?: string): string | undefined {
+	if (!mimeType) return undefined;
+	const base = mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+	if (base in AUDIO_MIME_EXTENSIONS) return AUDIO_MIME_EXTENSIONS[base];
+	return blobExtensionForImageMimeType(mimeType);
 }
 
 /** Synchronous variant of {@link externalizeImageData}. */
 export function externalizeImageDataSync(blobStore: BlobStore, base64Data: string, mimeType?: string): string {
 	if (isBlobRef(base64Data)) return base64Data;
 	return blobStore.putSync(Buffer.from(base64Data, "base64"), {
-		extension: blobExtensionForImageMimeType(mimeType),
+		extension: blobExtensionForMediaMimeType(mimeType),
 	}).ref;
 }
 

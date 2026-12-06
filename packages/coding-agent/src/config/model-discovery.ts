@@ -257,26 +257,26 @@ type OllamaDiscoveredModelMetadata = {
 	reasoning?: boolean;
 	/** `/api/show` `tools` capability; `undefined` when the server reports no capabilities. */
 	supportsTools?: boolean;
-	input: ("text" | "image")[];
+	input: ("text" | "image" | "audio")[];
 	contextWindow?: number;
 };
 
 type LlamaCppDiscoveredServerMetadata = {
 	contextWindow?: number;
-	input?: ("text" | "image")[];
+	input?: ("text" | "image" | "audio")[];
 	maxTokens?: "contextWindow";
 };
 
 type DiscoveredModelRuntimeMetadata = {
 	contextWindow?: number;
 	maxTokens?: number;
-	input?: ("text" | "image")[];
+	input?: ("text" | "image" | "audio")[];
 };
 
 type LlamaCppModelListEntry = {
 	id: string;
 	decision: boolean;
-	input?: ("text" | "image")[];
+	input?: ("text" | "image" | "audio")[];
 	runtimeContextWindow?: number;
 	/**
 	 * `--ctx-size` extracted from the entry's `status.args` (rendered CLI arg
@@ -446,7 +446,7 @@ function extractLlamaCppModelContextWindows(
 
 function extractLlamaCppModelInputCapabilities(
 	architecture: Record<string, unknown> | undefined,
-): ("text" | "image")[] | undefined {
+): ("text" | "image" | "audio")[] | undefined {
 	if (!Array.isArray(architecture?.input_modalities)) {
 		return undefined;
 	}
@@ -456,7 +456,10 @@ function extractLlamaCppModelInputCapabilities(
 			modalities.add(modality.toLowerCase());
 		}
 	}
-	return modalities.has("image") ? ["text", "image"] : ["text"];
+	const result: ("text" | "image" | "audio")[] = ["text"];
+	if (modalities.has("image")) result.push("image");
+	if (modalities.has("audio")) result.push("audio");
+	return result;
 }
 
 function parseLlamaCppModelList(payload: unknown): LlamaCppModelListEntry[] {
@@ -525,12 +528,15 @@ function extractLlamaCppConfiguredContextWindow(item: Record<string, unknown>): 
 	return extractLlamaCppCtxSizeFromIni(status.preset);
 }
 
-function extractLlamaCppInputCapabilities(payload: Record<string, unknown>): ("text" | "image")[] | undefined {
+function extractLlamaCppInputCapabilities(payload: Record<string, unknown>): ("text" | "image" | "audio")[] | undefined {
 	const modalities = payload.modalities;
 	if (!isRecord(modalities)) {
 		return undefined;
 	}
-	return modalities.vision === true ? ["text", "image"] : ["text"];
+	const result: ("text" | "image" | "audio")[] = ["text"];
+	if (modalities.vision === true) result.push("image");
+	if (modalities.audio === true) result.push("audio");
+	return result;
 }
 
 export function discoverModelsByProviderType(
@@ -969,7 +975,7 @@ function extractOpenAIModelsListInputCapabilities(item: {
 	input_modalities?: unknown;
 	architecture?: unknown;
 	metadata?: unknown;
-}): ("text" | "image")[] | undefined {
+}): ("text" | "image" | "audio")[] | undefined {
 	const architecture = isRecord(item.architecture) ? item.architecture : undefined;
 	const metadata = isRecord(item.metadata) ? item.metadata : undefined;
 	const modalities = collectModalities([
@@ -979,7 +985,10 @@ function extractOpenAIModelsListInputCapabilities(item: {
 		metadata?.input_modalities,
 	]);
 	if (modalities.size === 0) return undefined;
-	return modalities.has("image") ? ["text", "image"] : ["text"];
+	const result: ("text" | "image" | "audio")[] = ["text"];
+	if (modalities.has("image")) result.push("image");
+	if (modalities.has("audio")) result.push("audio");
+	return result;
 }
 
 /**

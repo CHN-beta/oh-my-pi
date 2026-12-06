@@ -530,7 +530,7 @@ type AnthropicToolResultContent = string | AnthropicTextOrImageBlock[];
  * the attaching turn (`rejectUnsupportedMedia`); older turns keep their stub.
  */
 function convertContentBlocks(
-	content: (TextContent | ImageContent)[],
+	content: ReadonlyArray<TextContent | ImageContent | { type: "audio" }>,
 	options: { supportsImages: boolean; rejectUnsupportedMedia?: boolean },
 ): AnthropicToolResultContent {
 	const { supportsImages, rejectUnsupportedMedia = false } = options;
@@ -543,6 +543,10 @@ function convertContentBlocks(
 			if (text.trim().length === 0) continue;
 			sawText = true;
 			blocks.push({ type: "text", text });
+			continue;
+		}
+		if (block.type === "audio") {
+			blocks.push({ type: "text", text: "[audio omitted: model does not support audio]" });
 			continue;
 		}
 		if (!supportsImages) {

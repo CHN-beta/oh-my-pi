@@ -855,7 +855,7 @@ export class SnapcompactInlineTransformer {
 			const frames = cached.frames;
 			if (frames.length > 0) {
 				const original = messages[userIndex] as UserMessage;
-				const originalContent: (TextContent | ImageContent)[] =
+				const originalContent: typeof original.content =
 					typeof original.content === "string" ? [{ type: "text", text: original.content }] : original.content;
 				messages[userIndex] = {
 					...original,

@@ -1093,6 +1093,20 @@ export interface ImageContent {
 	url?: string;
 }
 
+export interface AudioContent {
+	type: "audio";
+	data: string; // base64 encoded audio data (or blob:sha256:<hex> before resolution)
+	mimeType: string; // normalized base MIME, e.g., "audio/mpeg", "audio/webm", "audio/mp4"
+	/** Optional recording duration in milliseconds (UI display metadata, not sent on wire). */
+	durationMs?: number;
+	/** Optional original filename (UI display metadata, not sent on wire). */
+	filename?: string;
+	/** Provider-native file reference preferred only by its matching provider. */
+	providerFile?: ProviderFileReference;
+}
+
+export type UserContentBlock = TextContent | ImageContent | AudioContent;
+
 export type ComputerAction =
 	| {
 			type: "click";
@@ -1343,7 +1357,7 @@ export interface ProviderInputTransformation {
 
 export interface UserMessage {
 	role: "user";
-	content: string | (TextContent | ImageContent)[];
+	content: string | UserContentBlock[];
 	/** Original sender and body of a parent-agent IRC steer, for transcript presentation only. */
 	parentIrc?: { from: string; body: string };
 	/** True if the message was injected by the system (e.g., auto-continue). */
@@ -1365,7 +1379,7 @@ export interface UserMessage {
 
 export interface DeveloperMessage {
 	role: "developer";
-	content: string | (TextContent | ImageContent)[];
+	content: string | UserContentBlock[];
 	/** Who initiated this message for billing/attribution semantics. */
 	attribution?: MessageAttribution;
 	/** True if the message was injected by the system (e.g., auto-continue) and initiates a fresh run rather than continuing the current one. */
@@ -1528,7 +1542,7 @@ export interface ToolResultMessage<TDetails = unknown> {
 	role: "toolResult";
 	toolCallId: string;
 	toolName: string;
-	content: (TextContent | ImageContent)[]; // Supports text and images
+	content: UserContentBlock[]; // Supports text, images, and audio
 	details?: TDetails;
 	isError: boolean;
 	/** Who initiated this message for billing/attribution semantics. */
@@ -1555,6 +1569,17 @@ export function* messageImageBlocks(messages: readonly Message[]): Generator<Ima
 		if (!Array.isArray(message.content)) continue;
 		for (const block of message.content) {
 			if (block.type === "image") yield block;
+		}
+	}
+}
+
+/** Yield every audio block of the messages that can carry audio (user, developer, tool result), in order. */
+export function* messageAudioBlocks(messages: readonly Message[]): Generator<AudioContent> {
+	for (const message of messages) {
+		if (message.role !== "user" && message.role !== "developer" && message.role !== "toolResult") continue;
+		if (!Array.isArray(message.content)) continue;
+		for (const block of message.content) {
+			if (block.type === "audio") yield block;
 		}
 	}
 }

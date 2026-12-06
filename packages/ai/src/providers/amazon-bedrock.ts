@@ -1351,6 +1351,8 @@ function buildToolResultBlock(
 			} else {
 				content.push(image);
 			}
+		} else if (block.type === "audio") {
+			content.push({ text: "[audio omitted: model does not support audio]" });
 		} else {
 			content.push({ text: block.text.toWellFormed() });
 		}
@@ -1394,6 +1396,9 @@ function convertMessages(
 							}
 							case "image":
 								contentBlocks.push({ image: createImageBlock(c.mimeType, c.data) });
+								break;
+							case "audio":
+								contentBlocks.push({ text: "[audio omitted: model does not support audio]" });
 								break;
 							default:
 								throw new AIError.ValidationError("Unknown user content type");

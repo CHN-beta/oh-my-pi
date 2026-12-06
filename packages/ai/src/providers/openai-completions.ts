@@ -6,7 +6,11 @@ import { calculateCost } from "@oh-my-pi/pi-catalog/models";
 import type { ResolvedOpenAICompat } from "@oh-my-pi/pi-catalog/types";
 import { clinePassClientHeaders } from "@oh-my-pi/pi-catalog/wire/cline-pass";
 import { $env, isRecord, logger, parseStreamingJson, parseStreamingJsonThrottled } from "@oh-my-pi/pi-utils";
-import { isUnresolvedBlobRef, UNRESOLVED_BLOB_IMAGE_PLACEHOLDER } from "../utils/blob-ref";
+import {
+	isUnresolvedBlobRef,
+	UNRESOLVED_BLOB_AUDIO_PLACEHOLDER,
+	UNRESOLVED_BLOB_IMAGE_PLACEHOLDER,
+} from "../utils/blob-ref";
 import { renderDemotedThinking } from "../dialect/demotion";
 import * as AIError from "../error";
 import { parseToolCallArguments } from "../utils/tool-call-arguments";
@@ -80,6 +84,7 @@ import type {
 	ChatCompletionChunk,
 	ChatCompletionContentPart,
 	ChatCompletionContentPartImage,
+	ChatCompletionContentPartInputAudio,
 	ChatCompletionContentPartText,
 	ChatCompletionMessageFunctionToolCall,
 	ChatCompletionMessageParam,
@@ -138,8 +143,10 @@ import {
 } from "./openai-shared";
 import { collectDeclaredToolNames, completionsSendsOwnThinking, transformMessages } from "./transform-messages";
 import {
+	audioMimeToOpenAIFormat,
 	isOpenAICompletionsVisionSupported,
-	joinTextWithImagePlaceholder,
+	joinTextWithMediaPlaceholders,
+	NON_AUDIO_PLACEHOLDER,
 	NON_VISION_IMAGE_PLACEHOLDER,
 } from "./vision-guard";
 import { createInitialAssistantMessage, failStream, finishStream } from "./assistant-stream";
@@ -2751,8 +2758,10 @@ export function convertMessages(
 				});
 			} else {
 				const supportsImages = isOpenAICompletionsVisionSupported(model);
+				const supportsAudio = model.input.includes("audio");
 				const content: ChatCompletionContentPart[] = [];
 				let omittedImages = false;
+				let omittedAudio = false;
 				for (const item of msg.content) {
 					if (item.type === "text") {
 						const text = item.text.toWellFormed();
@@ -2761,27 +2770,51 @@ export function convertMessages(
 							type: "text",
 							text,
 						} satisfies ChatCompletionContentPartText);
-					} else if (supportsImages) {
-						if (isUnresolvedBlobRef(item.data) && !item.url) {
-							content.push({ type: "text", text: UNRESOLVED_BLOB_IMAGE_PLACEHOLDER });
+					} else if (item.type === "image") {
+						if (supportsImages) {
+							if (isUnresolvedBlobRef(item.data) && !item.url) {
+								content.push({ type: "text", text: UNRESOLVED_BLOB_IMAGE_PLACEHOLDER });
+							} else {
+								content.push({
+									type: "image_url",
+									image_url: {
+										url: item.url ?? `data:${item.mimeType};base64,${item.data}`,
+										// Chat Completions has no "original"; omit it (provider default).
+										...(item.detail && item.detail !== "original" ? { detail: item.detail } : {}),
+									},
+								} satisfies ChatCompletionContentPartImage);
+							}
 						} else {
-							content.push({
-								type: "image_url",
-								image_url: {
-									url: item.url ?? `data:${item.mimeType};base64,${item.data}`,
-									// Chat Completions has no "original"; omit it (provider default).
-									...(item.detail && item.detail !== "original" ? { detail: item.detail } : {}),
-								},
-							} satisfies ChatCompletionContentPartImage);
+							omittedImages = true;
 						}
-					} else {
-						omittedImages = true;
+					} else if (item.type === "audio") {
+						if (supportsAudio) {
+							if (isUnresolvedBlobRef(item.data)) {
+								content.push({ type: "text", text: UNRESOLVED_BLOB_AUDIO_PLACEHOLDER });
+							} else {
+								content.push({
+									type: "input_audio",
+									input_audio: {
+										data: item.data,
+										format: audioMimeToOpenAIFormat(item.mimeType),
+									},
+								} satisfies ChatCompletionContentPartInputAudio);
+							}
+						} else {
+							omittedAudio = true;
+						}
 					}
 				}
 				if (omittedImages) {
 					content.push({
 						type: "text",
 						text: NON_VISION_IMAGE_PLACEHOLDER,
+					} satisfies ChatCompletionContentPartText);
+				}
+				if (omittedAudio) {
+					content.push({
+						type: "text",
+						text: NON_AUDIO_PLACEHOLDER,
 					} satisfies ChatCompletionContentPartText);
 				}
 				if (content.length === 0) continue;
@@ -3064,34 +3097,50 @@ export function convertMessages(
 			}
 			params.push(assistantMsg);
 		} else if (msg.role === "toolResult") {
-			// Batch consecutive tool results and collect all images
-			const imageBlocks: Array<ChatCompletionContentPartImage | ChatCompletionContentPartText> = [];
+			// Batch consecutive tool results and collect all hoisted media (images + audio)
+			const mediaBlocks: Array<
+				ChatCompletionContentPartImage | ChatCompletionContentPartInputAudio | ChatCompletionContentPartText
+			> = [];
+			let hasHoistedImages = false;
+			let hasHoistedAudio = false;
 			let j = i;
 
 			for (; j < transformedMessages.length && transformedMessages[j].role === "toolResult"; j++) {
 				const toolMsg = transformedMessages[j] as ToolResultMessage;
 
-				// Extract text and image content
+				// Extract text, image, and audio content
 				const textResult = toolMsg.content
 					.filter(c => c.type === "text")
 					.map(c => (c as TextContent).text)
 					.join("\n");
 				const supportsImages = isOpenAICompletionsVisionSupported(model);
+				const supportsAudio = model.input.includes("audio");
 				const hasImages = toolMsg.content.some(c => c.type === "image");
+				const hasAudio = toolMsg.content.some(c => c.type === "audio");
 				const omittedImages = hasImages && !supportsImages;
+				const omittedAudio = hasAudio && !supportsAudio;
+				const attachedImages = hasImages && supportsImages;
+				const attachedAudio = hasAudio && supportsAudio;
 
-				// Always send tool result with text (or placeholder if only images)
+				// Always send tool result with text (or placeholder if only media)
 				const hasText = textResult.length > 0;
 				const remappedToolCallId = consumeToolCallId(toolMsg.toolCallId);
 				const resolvedToolCallId =
 					remappedToolCallId ?? ensureToolCallId(toolMsg.toolCallId, `${j}:${toolMsg.toolName ?? "tool"}`);
-				const toolResultContent = omittedImages
-					? joinTextWithImagePlaceholder(textResult, true)
-					: hasText
-						? textResult
-						: hasImages
+				const fallbackText =
+					attachedImages && attachedAudio
+						? "(see attached media)"
+						: attachedImages
 							? "(see attached image)"
-							: "";
+							: attachedAudio
+								? "(see attached audio)"
+								: "";
+				const toolResultContent =
+					omittedImages || omittedAudio
+						? joinTextWithMediaPlaceholders(hasText ? textResult : fallbackText, omittedImages, omittedAudio)
+						: hasText
+							? textResult
+							: fallbackText;
 				const toolResultMsg: OpenAICompletionsToolMessageParam = {
 					role: "tool",
 					content: toolResultContent.toWellFormed(),
@@ -3102,16 +3151,30 @@ export function convertMessages(
 				}
 				params.push(toolResultMsg);
 
-				if (hasImages && supportsImages) {
+				if (attachedImages || attachedAudio) {
 					for (const block of toolMsg.content) {
-						if (block.type === "image") {
+						if (block.type === "image" && supportsImages) {
+							hasHoistedImages = true;
 							if (isUnresolvedBlobRef(block.data) && !block.url) {
-								imageBlocks.push({ type: "text", text: UNRESOLVED_BLOB_IMAGE_PLACEHOLDER });
+								mediaBlocks.push({ type: "text", text: UNRESOLVED_BLOB_IMAGE_PLACEHOLDER });
 							} else {
-								imageBlocks.push({
+								mediaBlocks.push({
 									type: "image_url",
 									image_url: {
 										url: block.url ?? `data:${block.mimeType};base64,${block.data}`,
+									},
+								});
+							}
+						} else if (block.type === "audio" && supportsAudio) {
+							hasHoistedAudio = true;
+							if (isUnresolvedBlobRef(block.data)) {
+								mediaBlocks.push({ type: "text", text: UNRESOLVED_BLOB_AUDIO_PLACEHOLDER });
+							} else {
+								mediaBlocks.push({
+									type: "input_audio",
+									input_audio: {
+										data: block.data,
+										format: audioMimeToOpenAIFormat(block.mimeType),
 									},
 								});
 							}
@@ -3122,8 +3185,8 @@ export function convertMessages(
 
 			i = j - 1;
 
-			// After all consecutive tool results, add a single user message with all images
-			if (imageBlocks.length > 0) {
+			// After all consecutive tool results, add a single user message with all hoisted media
+			if (mediaBlocks.length > 0) {
 				if (compat.requiresAssistantAfterToolResult) {
 					params.push({
 						role: "assistant",
@@ -3131,14 +3194,20 @@ export function convertMessages(
 					});
 				}
 
+				const header =
+					hasHoistedImages && hasHoistedAudio
+						? "Attached media from tool result:"
+						: hasHoistedAudio
+							? "Attached audio from tool result:"
+							: "Attached image(s) from tool result:";
 				params.push({
 					role: "user",
 					content: [
 						{
 							type: "text",
-							text: "Attached image(s) from tool result:",
+							text: header,
 						},
-						...imageBlocks,
+						...mediaBlocks,
 					],
 				});
 				lastRole = "user";

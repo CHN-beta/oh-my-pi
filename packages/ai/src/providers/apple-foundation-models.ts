@@ -127,14 +127,18 @@ export async function getAppleFoundationModelsAvailability(): Promise<AppleFound
  * the prefix cache valid.
  */
 function toParts(
-	content: string | ReadonlyArray<TextContent | ImageContent>,
+	content: string | ReadonlyArray<TextContent | ImageContent | { type: "audio"; data: string; mimeType: string }>,
 	supportsImages: boolean,
 	images: { count: number },
 ): Part[] {
 	if (typeof content === "string") return [{ type: "text", text: content }];
 	const { textBlocks, imageBlocks, omittedImages } = partitionVisionContent(content, supportsImages);
+	const omittedAudio = content.some(block => block.type === "audio");
 	const text = joinTextWithImagePlaceholder(textBlocks.map(block => block.text).join("\n"), omittedImages);
-	const parts: Part[] = text ? [{ type: "text", text }] : [];
+	const fullText = omittedAudio
+		? [text, "[audio omitted: model does not support audio]"].filter(Boolean).join("\n")
+		: text;
+	const parts: Part[] = fullText ? [{ type: "text", text: fullText }] : [];
 	for (const image of imageBlocks) parts.push({ type: "image", data: image.data, label: `image-${++images.count}` });
 	return parts;
 }

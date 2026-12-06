@@ -452,6 +452,7 @@ function normalizeSessionMessageForProviderReplay(message: AgentMessage): unknow
 					path: file.path,
 					content: file.content,
 					image: file.image,
+					audio: file.audio,
 				})),
 			};
 		default:
@@ -755,7 +756,7 @@ function renderSteeringEnvelope(message: string): string {
 	return prompt.render(userInterjectionTemplate, { message });
 }
 
-function getArrayContentText(content: (TextContent | ImageContent)[]): string {
+function getArrayContentText(content: readonly (TextContent | ImageContent | { type: "audio" })[]): string {
 	let firstText: string | undefined;
 	let textParts: string[] | undefined;
 	for (const part of content) {
@@ -772,7 +773,7 @@ function getArrayContentText(content: (TextContent | ImageContent)[]): string {
 	return textParts === undefined ? (firstText ?? "") : textParts.join("\n");
 }
 
-function getArrayContentImages(content: (TextContent | ImageContent)[]): ImageContent[] {
+function getArrayContentImages(content: readonly (TextContent | ImageContent | { type: "audio" })[]): ImageContent[] {
 	let images: ImageContent[] | undefined;
 	for (const part of content) {
 		if (part.type !== "image") continue;
@@ -803,8 +804,13 @@ function wrapSteeringUserMessage(message: SteeringUserMessage): UserMessage {
 
 	const text = getArrayContentText(message.content);
 	if (text.length === 0) return message.role === "user" ? message : userMessage;
-	const content: (TextContent | ImageContent)[] = [{ type: "text", text: renderSteeringEnvelope(text) }];
+	const content: Array<TextContent | ImageContent | { type: "audio"; data: string; mimeType: string }> = [
+		{ type: "text", text: renderSteeringEnvelope(text) },
+	];
 	content.push(...getArrayContentImages(message.content));
+	for (const block of message.content) {
+		if (block.type === "audio") content.push(block);
+	}
 	return { ...userMessage, content };
 }
 
@@ -840,13 +846,15 @@ export function wrapSteeringForModel(messages: AgentMessage[]): AgentMessage[] {
 
 /** Result of filtering image blocks out of a `(TextContent | ImageContent)[]` array. */
 interface StripContentResult {
-	content: (TextContent | ImageContent)[];
+	content: (TextContent | ImageContent | { type: "audio"; data: string; mimeType: string })[];
 	removed: number;
 }
 
-function stripImagesFromArrayContent(content: (TextContent | ImageContent)[]): StripContentResult {
+function stripImagesFromArrayContent(
+	content: (TextContent | ImageContent | { type: "audio"; data: string; mimeType: string })[],
+): StripContentResult {
 	let removed = 0;
-	const kept: (TextContent | ImageContent)[] = [];
+	const kept: (TextContent | ImageContent | { type: "audio"; data: string; mimeType: string })[] = [];
 	for (const part of content) {
 		if (part.type === "image") {
 			removed++;
@@ -964,9 +972,37 @@ export function replaceLlmImagesWithText(messages: Message[], placeholder: strin
 		if (msg.role !== "user" && msg.role !== "developer" && msg.role !== "toolResult") continue;
 		const content = msg.content;
 		if (!Array.isArray(content) || !content.some(part => part.type === "image")) continue;
-		const replaced: (TextContent | ImageContent)[] = [];
+		const replaced: (TextContent | ImageContent | { type: "audio"; data: string; mimeType: string })[] = [];
 		for (const part of content) {
 			if (part.type !== "image") {
+				replaced.push(part);
+				continue;
+			}
+			const prev = replaced[replaced.length - 1];
+			if (prev?.type === "text" && prev.text === placeholder) continue;
+			replaced.push({ type: "text", text: placeholder });
+		}
+		if (out === undefined) out = messages.slice();
+		out[i] = { ...msg, content: replaced } as Message;
+	}
+	return out ?? messages;
+}
+
+/**
+ * Replace audio blocks in LLM-facing messages with a text placeholder.
+ * Mirrors {@link replaceLlmImagesWithText} so history on disk keeps its audio
+ * while outbound requests to non-audio models are scrubbed.
+ */
+export function replaceLlmAudioWithText(messages: Message[], placeholder: string): Message[] {
+	let out: Message[] | undefined;
+	for (let i = 0; i < messages.length; i++) {
+		const msg = messages[i];
+		if (msg.role !== "user" && msg.role !== "developer" && msg.role !== "toolResult") continue;
+		const content = msg.content;
+		if (!Array.isArray(content) || !content.some(part => part.type === "audio")) continue;
+		const replaced: Array<TextContent | ImageContent> = [];
+		for (const part of content) {
+			if (part.type !== "audio") {
 				replaced.push(part);
 				continue;
 			}
@@ -1182,8 +1218,8 @@ function convertOne(m: AgentMessage, interruptedNext: boolean): Message[] {
 				const inner = file.content ? `\n${file.content}\n` : "\n";
 				return `<file path="${file.path}">${inner}</file>`;
 			};
-			const textFiles = m.files.filter(file => !file.image);
-			const imageFiles = m.files.filter(file => file.image);
+			const textFiles = m.files.filter(file => !file.image && !file.audio);
+			const mediaFiles = m.files.filter(file => file.image || file.audio);
 			const out: Message[] = [];
 			if (textFiles.length > 0) {
 				out.push({
@@ -1193,12 +1229,13 @@ function convertOne(m: AgentMessage, interruptedNext: boolean): Message[] {
 					timestamp: m.timestamp,
 				});
 			}
-			if (imageFiles.length > 0) {
-				const content: (TextContent | ImageContent)[] = [
-					{ type: "text" as const, text: imageFiles.map(wrap).join("\n") },
+			if (mediaFiles.length > 0) {
+				const content: Array<TextContent | ImageContent | NonNullable<FileMentionMessage["files"][number]["audio"]>> = [
+					{ type: "text" as const, text: mediaFiles.map(wrap).join("\n") },
 				];
-				for (const file of imageFiles) {
+				for (const file of mediaFiles) {
 					if (file.image) content.push(file.image);
+					if (file.audio) content.push(file.audio);
 				}
 				out.push({
 					role: "user",

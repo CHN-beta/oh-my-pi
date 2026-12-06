@@ -9602,6 +9602,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			// dropped instead of queued (same contract as the idle drop below).
 			const queueGeneration = this.#promptGeneration;
 			const queued = await this.#queueUserMessage(expandedText, options?.images, streamingBehavior, {
+				audio: options?.audio,
 				timestamp: submittedAt,
 				attribution: promptAttribution,
 				prependMessages: prependNotices,
@@ -9637,10 +9638,16 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			!options?.synthetic && !hasPendingUserDirective ? this.#todo.createEagerTaskPrelude(expandedText) : undefined;
 		const attachmentSourceNotices = this.#createAttachmentSourceNotices(options?.images, submittedAt);
 		const normalizedImages = await this.#normalizeImagesForModel(options?.images);
+		const normalizedAudio = options?.audio?.filter(clip => clip.data.length > 0);
 
-		const userContent: (TextContent | ImageContent)[] = [{ type: "text", text: expandedText }];
+		const userContent: Array<TextContent | ImageContent | NonNullable<PromptOptions["audio"]>[number]> = [
+			{ type: "text", text: expandedText },
+		];
 		if (normalizedImages?.length) {
 			userContent.push(...normalizedImages);
+		}
+		if (normalizedAudio?.length) {
+			userContent.push(...normalizedAudio);
 		}
 
 		// abort() bumps #promptGeneration and can land while image normalization
@@ -9671,6 +9678,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				throw new AgentBusyError();
 			}
 			const queued = await this.#queueUserMessage(expandedText, options?.images, streamingBehavior, {
+				audio: normalizedAudio,
 				timestamp: submittedAt,
 				attribution: promptAttribution,
 				prependMessages: prependNotices,
@@ -10712,6 +10720,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// the operator's submission, not after the vision-model description.
 		const submittedAt = Date.now();
 		await this.#queueUserMessage(queued.text, images, "steer", {
+			audio: options?.audio,
 			timestamp: submittedAt,
 			attribution: options?.attribution,
 			prependMessages: queued.prependMessages,
@@ -10784,6 +10793,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (!options?.synthetic) {
 			const queued = this.#expandQueuedMentions(expandedText, "followUp", options?.attribution);
 			await this.#queueUserMessage(queued.text, images, "followUp", {
+				audio: options?.audio,
 				timestamp: submittedAt,
 				attribution: options?.attribution,
 				prependMessages: queued.prependMessages,
@@ -10929,6 +10939,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		images: ImageContent[] | undefined,
 		mode: "steer" | "followUp" | "aside",
 		options?: {
+			audio?: PromptOptions["audio"];
 			timestamp?: number;
 			attribution?: MessageAttribution;
 			prependMessages?: readonly CustomMessage[];
@@ -10989,9 +11000,15 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		// The pre-dispatch re-check in prompt() arrives with normalization already done.
 		const attachmentSourceNotices = this.#createAttachmentSourceNotices(images, timestamp ?? Date.now());
 		const normalizedImages = preprocessed ? preprocessed.images : await this.#normalizeImagesForModel(images);
-		const content: (TextContent | ImageContent)[] = [{ type: "text", text }];
+		const normalizedAudio = options?.audio?.filter(clip => clip.data.length > 0);
+		const content: Array<TextContent | ImageContent | NonNullable<PromptOptions["audio"]>[number]> = [
+			{ type: "text", text },
+		];
 		if (normalizedImages?.length) {
 			content.push(...normalizedImages);
+		}
+		if (normalizedAudio?.length) {
+			content.push(...normalizedAudio);
 		}
 		if (options?.promptGeneration !== undefined && this.#promptGeneration !== options.promptGeneration) {
 			return false;
@@ -11056,7 +11073,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	#pushQueuedUserMessage(
 		mode: "steer" | "followUp",
 		companions: readonly AgentMessage[],
-		content: (TextContent | ImageContent)[],
+		content: Array<TextContent | ImageContent | NonNullable<PromptOptions["audio"]>[number]>,
 		attribution: MessageAttribution,
 		timestamp: number,
 		rawText: string,
@@ -11114,7 +11131,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 */
 	#reportDroppedPrompt(
 		text: string,
-		options: Pick<PromptOptions, "images" | "synthetic"> | undefined,
+		options: Pick<PromptOptions, "images" | "audio" | "synthetic"> | undefined,
 		followUps: PromptFollowUps | undefined,
 		reason?: string,
 	): void {
@@ -11123,6 +11140,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#promptDropped?.({
 			text,
 			images: options?.images,
+			audio: options?.audio,
 			reason,
 			followUps: unsent.length > 0 ? unsent : undefined,
 		});
@@ -16259,7 +16277,7 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	 *  positional markers resolvable on resubmit. */
 	#extractUserMessageImages(content: UserMessage["content"] | CustomMessage["content"]): ImageContent[] {
 		if (!Array.isArray(content)) return [];
-		return content.filter((c): c is ImageContent => c.type === "image");
+		return (content as ReadonlyArray<{ type: string }>).filter((c): c is ImageContent => c.type === "image");
 	}
 
 	/**

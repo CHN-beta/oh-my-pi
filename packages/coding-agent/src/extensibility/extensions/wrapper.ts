@@ -582,7 +582,7 @@ export class ExtensionToolWrapper<TParameters extends TSchema = TSchema, TDetail
 
 			// `content` is present only when a handler modified the result.
 			if (resultResult?.content !== undefined) {
-				const modifiedContent: (TextContent | ImageContent)[] = resultResult.content;
+				const modifiedContent = resultResult.content;
 				const modifiedDetails = (resultResult.details ?? result.details) as TDetails;
 
 				// Effective error state: an explicit handler override wins; otherwise the

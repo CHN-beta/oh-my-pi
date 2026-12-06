@@ -40,6 +40,17 @@ export const messageDefs = {
 		},
 		"Inline image; also the shape hosts send with prompts.",
 	),
+	AudioContent: doc(
+		{
+			type: "'audio'",
+			data: doc("string", "Base64-encoded audio bytes."),
+			mimeType: "string",
+			"durationMs?": "number",
+			"filename?": "string",
+			"providerFile?": JSON_OBJECT,
+		},
+		"Inline audio; also the shape hosts send with prompts.",
+	),
 	ToolCall: {
 		type: "'toolCall'",
 		id: "string",
@@ -56,7 +67,7 @@ export const messageDefs = {
 		"Anthropic server-side fallback boundary marker; consumers other than Anthropic ignore it.",
 	),
 	AnthropicServerToolContent: { type: "'anthropicServerTool'", block: JSON_OBJECT },
-	UserContent: "TextContent | ImageContent",
+	UserContent: "TextContent | ImageContent | AudioContent",
 	MessageContent: doc("string | UserContent[]", "Message content: plain text or content blocks."),
 	AssistantContent:
 		"TextContent | ThinkingContent | RedactedThinkingContent | FallbackContent | AnthropicServerToolContent | ImageContent | ToolCall",
@@ -203,6 +214,7 @@ export const messageDefs = {
 		"byteSize?": "number.integer",
 		"skippedReason?": "'tooLarge' | 'binary'",
 		"image?": "ImageContent",
+		"audio?": "AudioContent",
 	},
 	FileMentionMessage: { role: "'fileMention'", files: "FileMentionItem[]", timestamp: "number" },
 	AgentMessage: doc(
@@ -307,7 +319,7 @@ export const modelDefs = {
 			provider: "string",
 			baseUrl: "string",
 			reasoning: "boolean",
-			input: doc("string[]", "Accepted input modalities, e.g. `text`, `image`."),
+			input: doc("string[]", "Accepted input modalities, e.g. `text`, `image`, `audio`."),
 			cost: "ModelCost",
 			contextWindow: doc("number.integer | null", "Null when the provider does not report a limit."),
 			maxTokens: doc("number.integer | null", "Null when the provider does not report a limit."),

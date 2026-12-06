@@ -1,4 +1,5 @@
 import { isReadableUrlPath, type ReadToolDetails } from "./details/read";
+import { detectAudioMimeFromPath, loadAudioInput, MAX_AUDIO_INPUT_BYTES } from "../utils/audio-input";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { notebookToEditableText } from "@oh-my-pi/pi-natives";
@@ -10,7 +11,7 @@ import type {
 	AgentToolUpdateCallback,
 	ToolTier,
 } from "@oh-my-pi/pi-agent-core";
-import { completeSimple, type ImageContent, type TextContent } from "@oh-my-pi/pi-ai";
+import { type AudioContent, completeSimple, type ImageContent, type TextContent } from "@oh-my-pi/pi-ai";
 import {
 	BINARY_SNIFF_BYTES,
 	type ImageMetadata,
@@ -416,7 +417,7 @@ function blockContextLineText(
 
 /** Prefix the suffix-match notice to the first text block of `content` when the path was suffix-resolved. */
 function noteSuffixResolution(
-	content: ReadonlyArray<TextContent | ImageContent>,
+	content: ReadonlyArray<TextContent | ImageContent | AudioContent>,
 	suffixResolution: ReadToolDetails["suffixResolution"],
 ): void {
 	if (!suffixResolution) return;
@@ -1044,8 +1045,8 @@ function joinReadList(
 	list: ReadList,
 	resultOf: (part: ShapePart<ReadToolDetails>) => AgentToolResult<ReadToolDetails>,
 	hints?: ReadonlyMap<ShapePart<ReadToolDetails>, string>,
-): { content: Array<TextContent | ImageContent>; layout: (string | number)[]; parts: ShapePart<ReadToolDetails>[] } {
-	const content: Array<TextContent | ImageContent> = [];
+): { content: Array<TextContent | ImageContent | AudioContent>; layout: (string | number)[]; parts: ShapePart<ReadToolDetails>[] } {
+	const content: Array<TextContent | ImageContent | AudioContent> = [];
 	const layout: (string | number)[] = [];
 	const parts: ShapePart<ReadToolDetails>[] = [];
 	let block: (string | number)[] = [];
@@ -1628,6 +1629,56 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 				throw new ToolError(error.message);
 			}
 			throw error;
+		}
+	}
+
+	async #loadAudioContent(options: {
+		readPath: string;
+		absolutePath: string;
+		mimeType: string;
+		fileSize: number;
+	}): Promise<{ content: Array<TextContent | AudioContent>; details: ReadToolDetails; sourcePath: string }> {
+		const { readPath, absolutePath, mimeType, fileSize } = options;
+		const supportsAudio = this.session.getActiveModel?.()?.input.includes("audio") ?? false;
+		if (!supportsAudio) {
+			const metadataLines = [
+				"Audio metadata:",
+				`- Path: ${formatPathRelativeToCwd(absolutePath, this.session.cwd)}`,
+				`- MIME: ${mimeType}`,
+				`- Bytes: ${fileSize} (${formatBytes(fileSize)})`,
+				"",
+				"The active model does not support audio input. Switch to an audio-capable model or transcribe the file first.",
+			];
+			return { content: [{ type: "text", text: metadataLines.join("\n") }], details: {}, sourcePath: absolutePath };
+		}
+		if (fileSize > MAX_AUDIO_INPUT_BYTES) {
+			throw new ToolError(
+				`Audio file too large: ${formatBytes(fileSize)} exceeds ${formatBytes(MAX_AUDIO_INPUT_BYTES)} limit.`,
+			);
+		}
+		try {
+			const audioInput = await loadAudioInput({
+				path: readPath,
+				resolvedPath: absolutePath,
+				maxBytes: MAX_AUDIO_INPUT_BYTES,
+				mimeTypeOverride: mimeType,
+			});
+			return {
+				content: [
+					{ type: "text", text: audioInput.textNote },
+					{
+						type: "audio",
+						data: audioInput.data,
+						mimeType: audioInput.mimeType,
+						filename: path.basename(absolutePath),
+					},
+				],
+				details: { resolvedPath: absolutePath },
+				sourcePath: absolutePath,
+			};
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			throw new ToolError(`Failed to read audio file: ${message}`);
 		}
 	}
 
@@ -2415,7 +2466,7 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 			}
 		}
 		// Read the file based on type
-		let content: Array<TextContent | ImageContent> | undefined;
+		let content: Array<TextContent | ImageContent | AudioContent> | undefined;
 		let details: ReadToolDetails = {};
 		let sourcePath: string | undefined;
 		let pagedSource = false;
@@ -2436,6 +2487,15 @@ export class ReadTool implements AgentTool<typeof readSchema, ReadToolDetails> {
 		if (isVideoPath(absolutePath)) {
 			return this.#readVideoFile(absolutePath, localTarget.sel, fileSize, suffixResolution, question, signal);
 		}
+		const audioMimeType = !mimeType && !heifMimeType && !transcodedMimeType ? await detectAudioMimeFromPath(absolutePath) : null;
+		if (audioMimeType) {
+			({ content, details, sourcePath } = await this.#loadAudioContent({
+				readPath,
+				absolutePath,
+				mimeType: audioMimeType,
+				fileSize,
+			}));
+		} else
 		if (parsed.kind === "image") {
 			({ content, details, sourcePath } = await this.#loadImageContent({
 				readPath: localReadPath,

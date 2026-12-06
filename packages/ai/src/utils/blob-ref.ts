@@ -23,6 +23,7 @@ export const BLOB_PREFIX = "blob:sha256:";
 const BLOB_WRAPPED_RE = /^data:[^;,]+;base64,(blob:sha256:[a-f0-9]{64})$/;
 
 export const UNRESOLVED_BLOB_IMAGE_PLACEHOLDER = "[image omitted: unresolved blob reference]";
+export const UNRESOLVED_BLOB_AUDIO_PLACEHOLDER = "[audio omitted: unresolved blob reference]";
 
 /** True when `data` starts with the `blob:sha256:` prefix. */
 export function isBlobRef(data: string): boolean {

@@ -21,6 +21,7 @@ import type { SseEventObserver } from "@oh-my-pi/pi-utils";
 import * as AIError from "../error";
 import type {
 	AssistantMessage,
+	AudioContent,
 	Context,
 	ImageContent,
 	Model,
@@ -29,9 +30,11 @@ import type {
 	TextContent,
 	ThinkingContent,
 	ToolCall,
+	UserContentBlock,
 } from "../types";
 import { normalizeSystemPrompts, normalizeToolCallId } from "../utils";
 import { clearStreamingPartialJson, kStreamingPartialJson } from "../utils/block-symbols";
+import { isUnresolvedBlobRef, UNRESOLVED_BLOB_AUDIO_PLACEHOLDER } from "../utils/blob-ref";
 import { transportExhaustedMessages, withReplaySafeStreamRetry } from "../utils/empty-completion-retry";
 import { AssistantMessageEventStream } from "../utils/event-stream";
 import type { RawHttpRequestDump } from "../utils/http-inspector";
@@ -51,7 +54,12 @@ import {
 	startTextOrThinkingBlock,
 } from "./google-shared";
 import { transformMessages } from "./transform-messages";
-import { NON_VISION_IMAGE_PLACEHOLDER } from "./vision-guard";
+import {
+	joinTextWithMediaPlaceholders,
+	NON_AUDIO_PLACEHOLDER,
+	NON_VISION_IMAGE_PLACEHOLDER,
+	normalizeAudioMimeType,
+} from "./vision-guard";
 
 /** Default base URL; the model row's `baseUrl` (which includes the API version) wins. */
 export const GOOGLE_INTERACTIONS_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
@@ -75,7 +83,8 @@ export interface GoogleInteractionsOptions extends StreamOptions {
 
 type InteractionText = { type: "text"; text: string };
 type InteractionImage = { type: "image"; mime_type: string; data: string };
-type InteractionContent = InteractionText | InteractionImage;
+type InteractionAudio = { type: "audio"; mime_type: string; data: string };
+type InteractionContent = InteractionText | InteractionImage | InteractionAudio;
 
 export type InteractionStep =
 	| { type: "user_input"; content: InteractionContent[] }
@@ -157,8 +166,9 @@ interface InteractionEvent {
 // ---------------------------------------------------------------------------
 
 function userContent(
-	content: string | readonly (TextContent | ImageContent)[],
+	content: string | readonly UserContentBlock[],
 	supportsImages: boolean,
+	supportsAudio: boolean,
 ): InteractionContent[] {
 	if (typeof content === "string") {
 		const text = content.toWellFormed();
@@ -166,23 +176,38 @@ function userContent(
 	}
 	const parts: InteractionContent[] = [];
 	let omittedImages = false;
+	let omittedAudio = false;
 	for (const item of content) {
 		if (item.type === "text") {
 			const text = item.text.toWellFormed();
 			if (text.trim()) parts.push({ type: "text", text });
-		} else if (supportsImages) {
-			parts.push({ type: "image", mime_type: item.mimeType, data: item.data });
-		} else {
-			omittedImages = true;
+		} else if (item.type === "image") {
+			if (supportsImages) {
+				parts.push({ type: "image", mime_type: item.mimeType, data: item.data });
+			} else {
+				omittedImages = true;
+			}
+		} else if (item.type === "audio") {
+			if (supportsAudio) {
+				if (isUnresolvedBlobRef(item.data)) {
+					parts.push({ type: "text", text: UNRESOLVED_BLOB_AUDIO_PLACEHOLDER });
+				} else {
+					parts.push({ type: "audio", mime_type: normalizeAudioMimeType(item.mimeType), data: item.data });
+				}
+			} else {
+				omittedAudio = true;
+			}
 		}
 	}
 	if (omittedImages) parts.push({ type: "text", text: NON_VISION_IMAGE_PLACEHOLDER });
+	if (omittedAudio) parts.push({ type: "text", text: NON_AUDIO_PLACEHOLDER });
 	return parts;
 }
 
 function toolResultValue(
-	content: readonly (TextContent | ImageContent)[],
+	content: readonly UserContentBlock[],
 	supportsImages: boolean,
+	supportsAudio: boolean,
 ): string | InteractionContent[] {
 	const text = content
 		.filter((item): item is TextContent => item.type === "text")
@@ -190,10 +215,22 @@ function toolResultValue(
 		.join("\n")
 		.toWellFormed();
 	const images = content.filter((item): item is ImageContent => item.type === "image");
-	if (images.length === 0) return text;
-	if (!supportsImages) return text ? `${text}\n${NON_VISION_IMAGE_PLACEHOLDER}` : NON_VISION_IMAGE_PLACEHOLDER;
-	const parts: InteractionContent[] = text ? [{ type: "text", text }] : [];
-	for (const image of images) parts.push({ type: "image", mime_type: image.mimeType, data: image.data });
+	const audios = content.filter((item): item is AudioContent => item.type === "audio");
+	const attachedImages = supportsImages ? images : [];
+	const attachedAudios = supportsAudio ? audios : [];
+	const omittedImages = !supportsImages && images.length > 0;
+	const omittedAudio = !supportsAudio && audios.length > 0;
+	const textWithPlaceholders = joinTextWithMediaPlaceholders(text, omittedImages, omittedAudio);
+	if (attachedImages.length === 0 && attachedAudios.length === 0) return textWithPlaceholders;
+	const parts: InteractionContent[] = textWithPlaceholders ? [{ type: "text", text: textWithPlaceholders }] : [];
+	for (const image of attachedImages) parts.push({ type: "image", mime_type: image.mimeType, data: image.data });
+	for (const audio of attachedAudios) {
+		if (isUnresolvedBlobRef(audio.data)) {
+			parts.push({ type: "text", text: UNRESOLVED_BLOB_AUDIO_PLACEHOLDER });
+		} else {
+			parts.push({ type: "audio", mime_type: normalizeAudioMimeType(audio.mimeType), data: audio.data });
+		}
+	}
 	return parts;
 }
 
@@ -208,10 +245,11 @@ function toolResultValue(
  */
 export function convertInteractionSteps(model: Model<"google-interactions">, context: Context): InteractionStep[] {
 	const supportsImages = model.input.includes("image");
+	const supportsAudio = model.input.includes("audio");
 	const steps: InteractionStep[] = [];
 	for (const msg of transformMessages(context.messages, model, id => normalizeToolCallId(id))) {
 		if (msg.role === "user" || msg.role === "developer") {
-			const content = userContent(msg.content, supportsImages);
+			const content = userContent(msg.content, supportsImages, supportsAudio);
 			if (content.length > 0) steps.push({ type: "user_input", content });
 			continue;
 		}
@@ -220,7 +258,7 @@ export function convertInteractionSteps(model: Model<"google-interactions">, con
 				type: "function_result",
 				call_id: msg.toolCallId,
 				name: msg.toolName,
-				result: toolResultValue(msg.content, supportsImages),
+				result: toolResultValue(msg.content, supportsImages, supportsAudio),
 				is_error: msg.isError,
 			});
 			continue;

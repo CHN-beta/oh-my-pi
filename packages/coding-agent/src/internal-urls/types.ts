@@ -47,7 +47,7 @@ export interface InternalWriteDetails {
  * default "Successfully wrote N bytes" result verbatim.
  */
 export interface InternalWriteResult {
-	content: Array<TextContent | ImageContent>;
+	content: Array<TextContent | ImageContent | { type: "audio"; data: string; mimeType: string }>;
 	details?: InternalWriteDetails;
 	isError?: boolean;
 	useless?: boolean;

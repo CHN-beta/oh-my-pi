@@ -165,9 +165,9 @@ export function ollamaCloudModelManagerOptions(
 					const thinking = capabilities ? undefined : reference?.thinking;
 					const input = capabilities
 						? capabilities.includes("vision")
-							? (["text", "image"] as Array<"text" | "image">)
+							? (["text", "image"] as Array<"text" | "image" | "audio">)
 							: (["text"] as Array<"text">)
-						: ((reference?.input as Array<"text" | "image"> | undefined) ?? (["text"] as Array<"text">));
+						: ((reference?.input as Array<"text" | "image" | "audio"> | undefined) ?? (["text"] as Array<"text">));
 					const resolvedName = entry.name && entry.name !== id ? entry.name : (reference?.name ?? id);
 					return {
 						id,

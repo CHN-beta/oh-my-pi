@@ -2806,13 +2806,13 @@ export declare namespace ResponseInputAudio {
 		/**
 		 * The format of the audio data. Currently supported formats are `mp3` and `wav`.
 		 */
-		format: "mp3" | "wav";
+		format: "mp3" | "wav" | (string & {});
 	}
 }
 /**
  * A text input to the model.
  */
-export type ResponseInputContent = ResponseInputText | ResponseInputImage | ResponseInputFile;
+export type ResponseInputContent = ResponseInputText | ResponseInputImage | ResponseInputAudio | ResponseInputFile;
 /**
  * A file input to the model.
  */

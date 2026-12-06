@@ -1,9 +1,11 @@
 import { $env } from "@oh-my-pi/pi-utils";
-import type { Api, ImageContent, Model, TextContent } from "../types";
+import type { Api, AudioContent, ImageContent, Model, TextContent, UserContentBlock } from "../types";
 
 export const NON_VISION_IMAGE_PLACEHOLDER = "[image omitted: model does not support vision]";
+export const NON_AUDIO_PLACEHOLDER = "[audio omitted: model does not support audio]";
+
 export function partitionVisionContent(
-	content: ReadonlyArray<TextContent | ImageContent>,
+	content: ReadonlyArray<UserContentBlock>,
 	supportsImages: boolean,
 ): {
 	textBlocks: TextContent[];
@@ -19,6 +21,28 @@ export function partitionVisionContent(
 	};
 }
 
+export function partitionMediaContent(
+	content: ReadonlyArray<UserContentBlock>,
+	options: { supportsImages: boolean; supportsAudio: boolean },
+): {
+	textBlocks: TextContent[];
+	imageBlocks: ImageContent[];
+	audioBlocks: AudioContent[];
+	omittedImages: boolean;
+	omittedAudio: boolean;
+} {
+	const textBlocks = content.filter((block): block is TextContent => block.type === "text");
+	const imageBlocks = content.filter((block): block is ImageContent => block.type === "image");
+	const audioBlocks = content.filter((block): block is AudioContent => block.type === "audio");
+	return {
+		textBlocks,
+		imageBlocks: options.supportsImages ? imageBlocks : [],
+		audioBlocks: options.supportsAudio ? audioBlocks : [],
+		omittedImages: !options.supportsImages && imageBlocks.length > 0,
+		omittedAudio: !options.supportsAudio && audioBlocks.length > 0,
+	};
+}
+
 export function joinTextWithImagePlaceholder(text: string, omittedImages: boolean): string {
 	const parts: string[] = [];
 	if (text.length > 0) {
@@ -28,6 +52,73 @@ export function joinTextWithImagePlaceholder(text: string, omittedImages: boolea
 		parts.push(NON_VISION_IMAGE_PLACEHOLDER);
 	}
 	return parts.join("\n");
+}
+
+export function joinTextWithMediaPlaceholders(text: string, omittedImages: boolean, omittedAudio: boolean): string {
+	const parts: string[] = [];
+	if (text.length > 0) {
+		parts.push(text);
+	}
+	if (omittedImages) {
+		parts.push(NON_VISION_IMAGE_PLACEHOLDER);
+	}
+	if (omittedAudio) {
+		parts.push(NON_AUDIO_PLACEHOLDER);
+	}
+	return parts.join("\n");
+}
+
+/** Strip MIME parameters (e.g. `;codecs=opus`), lowercase, and trim. */
+export function normalizeAudioMimeType(mimeType: string): string {
+	const base = mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+	switch (base) {
+		case "audio/mp3":
+			return "audio/mpeg";
+		case "audio/x-wav":
+		case "audio/wave":
+			return "audio/wav";
+		case "audio/x-m4a":
+		case "audio/m4a":
+			return "audio/mp4";
+		case "audio/x-flac":
+			return "audio/flac";
+		case "audio/x-aiff":
+			return "audio/aiff";
+		default:
+			return base || "audio/mpeg";
+	}
+}
+
+/** Map an AudioContent MIME type to OpenAI `input_audio.format`. */
+export function audioMimeToOpenAIFormat(mimeType: string): string {
+	const normalized = normalizeAudioMimeType(mimeType);
+	switch (normalized) {
+		case "audio/mpeg":
+			return "mp3";
+		case "audio/wav":
+			return "wav";
+		case "audio/webm":
+			return "webm";
+		case "audio/ogg":
+			return "ogg";
+		case "audio/opus":
+			return "opus";
+		case "audio/mp4":
+			return "mp4";
+		case "audio/aac":
+			return "aac";
+		case "audio/flac":
+			return "flac";
+		case "audio/aiff":
+			return "aiff";
+		default:
+			return normalized.startsWith("audio/") ? normalized.slice("audio/".length) : normalized;
+	}
+}
+
+/** Whether the transport for `model` sends audio content on the wire. */
+export function sendsAudioInputOnWire(model: Model<Api>): boolean {
+	return model.input.includes("audio");
 }
 
 /**

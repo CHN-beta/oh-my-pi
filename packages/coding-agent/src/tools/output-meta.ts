@@ -473,9 +473,9 @@ export function outputMeta(): OutputMetaBuilder {
  * Append output notice to tool result content if meta is present.
  */
 function appendOutputNotice(
-	content: (TextContent | ImageContent)[],
+	content: AgentToolResult["content"],
 	meta: OutputMeta | undefined,
-): (TextContent | ImageContent)[] {
+): AgentToolResult["content"] {
 	const notice = formatOutputNotice(meta);
 	if (!notice) return content;
 
@@ -648,7 +648,7 @@ async function spillLargeResultToArtifact(
 			});
 
 	// Replace text blocks with single truncated block, keep images
-	const newContent: (TextContent | ImageContent)[] = [];
+	const newContent: typeof result.content = [];
 	for (const block of result.content) {
 		if (block.type !== "text") {
 			newContent.push(block);

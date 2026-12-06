@@ -107,6 +107,9 @@ export function replayPrompt(replay: readonly Message[]): ContentBlock[] {
 						case "image":
 							blocks.push({ type: "image", data: part.data, mimeType: part.mimeType });
 							break;
+						case "audio":
+							blocks.push({ type: "text", text: "[audio omitted: model does not support audio]" });
+							break;
 						case "thinking":
 							blocks.push({ type: "text", text: `<thinking>${part.thinking}</thinking>` });
 							break;
@@ -172,12 +175,14 @@ export function isInputMessage(message: Message): message is InputMessage {
 	return message.role === "user" || message.role === "developer";
 }
 
-function contentBlocks(content: string | readonly (TextContent | ImageContent)[]): ContentBlock[] {
+function contentBlocks(content: string | readonly (TextContent | ImageContent | { type: "audio" })[]): ContentBlock[] {
 	if (typeof content === "string") return [{ type: "text", text: content }];
 	return content.map(part =>
 		part.type === "text"
 			? { type: "text", text: part.text }
-			: { type: "image", data: part.data, mimeType: part.mimeType },
+			: part.type === "image"
+				? { type: "image", data: part.data, mimeType: part.mimeType }
+				: { type: "text", text: "[audio omitted: model does not support audio]" },
 	);
 }
 

@@ -138,11 +138,11 @@ function needsImageDrop(state: ImageBudgetState): boolean {
 	return state.remainingDrops > 0 || state.inlineBytes > state.byteBudget;
 }
 
-function clampContent(
-	content: readonly (TextContent | ImageContent)[],
+function clampContent<T extends TextContent | ImageContent | { type: "audio"; data: string; mimeType: string }>(
+	content: readonly T[],
 	state: ImageBudgetState,
-): (TextContent | ImageContent)[] | undefined {
-	let clamped: (TextContent | ImageContent)[] | undefined;
+): T[] | undefined {
+	let clamped: T[] | undefined;
 	let dropped = 0;
 	for (let index = 0; index < content.length; index++) {
 		const part = content[index];
@@ -161,9 +161,9 @@ function clampContent(
 	if (!clamped) return undefined;
 	// An image-only message would otherwise go out empty; converters skip
 	// zero-block messages, silently losing the turn (e.g. an oversized pasted image).
-	if (clamped.length === 0) return [IMAGE_OMISSION];
+	if (clamped.length === 0) return [IMAGE_OMISSION as T];
 	// Kept text must not read as the whole result: say images were there.
-	clamped.push(omittedImages(dropped));
+	clamped.push(omittedImages(dropped) as T);
 	return clamped;
 }
 
@@ -348,7 +348,7 @@ function otherRequestBytes(context: Context, model: Model, metadataWire: boolean
 			return { ...message, details: undefined, content: [], providerMetadata: { ...metadata, screenshot } };
 		}
 		const content = Array.isArray(message.content)
-			? measuredContent(message.content, stringArguments)
+			? measuredContent(message.content as ReadonlyArray<{ type: string }>, stringArguments)
 			: message.content;
 		const payload = message.providerPayload;
 		if (!payload) return { ...message, content };
@@ -443,7 +443,7 @@ export function capArchiveFrameBytes(context: Context, model: Model): Context {
 		if (message.role !== "user" || message.historyRewriteAt === undefined || !Array.isArray(message.content)) {
 			continue;
 		}
-		const content = capFrameDataBytes(message.content, budget);
+		const content = capFrameDataBytes(message.content as (TextContent | ImageContent)[], budget);
 		if (content === message.content) continue;
 		messages ??= context.messages.slice();
 		messages[index] = { ...message, content };
@@ -540,11 +540,10 @@ function inlineImageFromDataUri(imageUrl: unknown): ImageContent | undefined {
 }
 
 /** `undefined` when every image decodes, so callers can keep the original array. */
-async function replaceUnreadableContent(
-	content: readonly (TextContent | ImageContent)[],
-	model: Model,
-): Promise<(TextContent | ImageContent)[] | undefined> {
-	let replaced: (TextContent | ImageContent)[] | undefined;
+async function replaceUnreadableContent<
+	T extends TextContent | ImageContent | { type: "audio"; data: string; mimeType: string },
+>(content: readonly T[], model: Model): Promise<T[] | undefined> {
+	let replaced: T[] | undefined;
 	for (let index = 0; index < content.length; index++) {
 		const part = content[index];
 		if (part.type !== "image" || !sendsInlineImageBytes(part, model)) continue;
@@ -554,7 +553,7 @@ async function replaceUnreadableContent(
 		replaced[index] = {
 			type: "text",
 			text: `[image omitted: undecodable ${part.mimeType ?? "image"} data (${reason})]`,
-		};
+		} as T;
 	}
 	return replaced;
 }

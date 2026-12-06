@@ -231,7 +231,7 @@ export interface ChatCompletionContentPartInputAudioInputAudio {
 	/** Base64 encoded audio data. */
 	data: string;
 	/** Format of the encoded audio data. */
-	format: "wav" | "mp3";
+	format: "wav" | "mp3" | (string & {});
 }
 
 /** File content part. SDK `ChatCompletionContentPart.File`. */

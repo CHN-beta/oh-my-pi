@@ -209,6 +209,45 @@ func (v *ImageContentDetail) UnmarshalJSON(data []byte) error {
 	return unknownValue("ImageContentDetail", s)
 }
 
+// Inline audio; also the shape hosts send with prompts.
+type AudioContent struct {
+	// Base64-encoded audio bytes.
+	Data         string                     `json:"data"`
+	MimeType     string                     `json:"mimeType"`
+	DurationMs   *float64                   `json:"durationMs,omitempty"`
+	Filename     *string                    `json:"filename,omitempty"`
+	ProviderFile map[string]json.RawMessage `json:"providerFile,omitempty"`
+	// Extra holds undeclared keys and declared keys whose value did not decode (that field stays zero).
+	// Encoding writes them back, over a declared field with the same key.
+	Extra map[string]json.RawMessage `json:"-"`
+}
+
+func (v *AudioContent) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "AudioContent", v.decodeFrom)
+}
+
+func (v *AudioContent) decodeFrom(raw map[string]json.RawMessage) error {
+	var out AudioContent
+	d := fieldDecoder{raw: raw, owner: "AudioContent", open: true}
+	d.constant("type", "audio")
+	d.required("data", &out.Data)
+	d.required("mimeType", &out.MimeType)
+	d.optional("durationMs", &out.DurationMs)
+	d.optional("filename", &out.Filename)
+	d.optional("providerFile", &out.ProviderFile)
+	out.Extra = d.rest()
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+func (v AudioContent) MarshalJSON() ([]byte, error) {
+	type plain AudioContent
+	return encodeObject(plain(v), `"type":"audio"`, v.Extra)
+}
+
 type ToolCall struct {
 	ID               string                     `json:"id"`
 	Name             string                     `json:"name"`
@@ -325,6 +364,7 @@ type UserContentVariant interface {
 
 func (TextContent) isUserContent()  {}
 func (ImageContent) isUserContent() {}
+func (AudioContent) isUserContent() {}
 
 func (v UserContent) MarshalJSON() ([]byte, error) {
 	return encodeVariant("UserContent", v.Value)
@@ -345,6 +385,8 @@ func (v *UserContent) decodeFrom(raw map[string]json.RawMessage) error {
 		value, err = decodeVariant[TextContent](raw)
 	case "image":
 		value, err = decodeVariant[ImageContent](raw)
+	case "audio":
+		value, err = decodeVariant[AudioContent](raw)
 	default:
 		return unknownValue("UserContent.type", tag)
 	}
@@ -1012,6 +1054,7 @@ type FileMentionItem struct {
 	ByteSize      *int64                        `json:"byteSize,omitempty"`
 	SkippedReason *FileMentionItemSkippedReason `json:"skippedReason,omitempty"`
 	Image         *ImageContent                 `json:"image,omitempty"`
+	Audio         *AudioContent                 `json:"audio,omitempty"`
 	// Extra holds undeclared keys and declared keys whose value did not decode (that field stays zero).
 	// Encoding writes them back, over a declared field with the same key.
 	Extra map[string]json.RawMessage `json:"-"`
@@ -1030,6 +1073,7 @@ func (v *FileMentionItem) decodeFrom(raw map[string]json.RawMessage) error {
 	d.optional("byteSize", &out.ByteSize)
 	d.optional("skippedReason", &out.SkippedReason)
 	d.optional("image", &out.Image)
+	d.optional("audio", &out.Audio)
 	out.Extra = d.rest()
 	if d.err != nil {
 		return d.err
@@ -1846,7 +1890,7 @@ type ModelInfo struct {
 	Provider  string `json:"provider"`
 	BaseURL   string `json:"baseUrl"`
 	Reasoning bool   `json:"reasoning"`
-	// Accepted input modalities, e.g. `text`, `image`.
+	// Accepted input modalities, e.g. `text`, `image`, `audio`.
 	Input []string  `json:"input"`
 	Cost  ModelCost `json:"cost"`
 	// Null when the provider does not report a limit.
@@ -8140,7 +8184,9 @@ func (c Commands) NegotiateProtocol(ctx context.Context, p NegotiateProtocolComm
 type PromptCommand struct {
 	Message string `json:"message"`
 	// Images attached to the message.
-	Images            []ImageContent     `json:"images,omitempty"`
+	Images []ImageContent `json:"images,omitempty"`
+	// Audio clips attached to the message.
+	Audio             []AudioContent     `json:"audio,omitempty"`
 	StreamingBehavior *StreamingBehavior `json:"streamingBehavior,omitempty"`
 }
 
@@ -8157,6 +8203,8 @@ type SteerCommand struct {
 	Message string `json:"message"`
 	// Images attached to the message.
 	Images []ImageContent `json:"images,omitempty"`
+	// Audio clips attached to the message.
+	Audio []AudioContent `json:"audio,omitempty"`
 }
 
 // Steer sends "steer": Queue a steering message.
@@ -8169,6 +8217,8 @@ type FollowUpCommand struct {
 	Message string `json:"message"`
 	// Images attached to the message.
 	Images []ImageContent `json:"images,omitempty"`
+	// Audio clips attached to the message.
+	Audio []AudioContent `json:"audio,omitempty"`
 }
 
 // FollowUp sends "follow_up": Queue a follow-up message.
@@ -8211,6 +8261,8 @@ type AbortAndPromptCommand struct {
 	Message string `json:"message"`
 	// Images attached to the message.
 	Images []ImageContent `json:"images,omitempty"`
+	// Audio clips attached to the message.
+	Audio []AudioContent `json:"audio,omitempty"`
 }
 
 // AbortAndPrompt sends "abort_and_prompt": Abort the current run and submit a prompt; completed by its `prompt_result`.

@@ -30,7 +30,11 @@ import {
 	validateProviderMaxInFlightRequests,
 } from "./settings";
 
-type NormalizableContentBlock = AssistantMessage["content"][number] | TextContent | ImageContent;
+type NormalizableContentBlock =
+	| AssistantMessage["content"][number]
+	| TextContent
+	| ImageContent
+	| { type: "audio"; data: string; mimeType: string };
 
 /** Capabilities borrowed from the owning AgentSession. */
 export interface SessionProviderBoundaryHost {

@@ -8,7 +8,7 @@
 import * as fs from "node:fs/promises";
 import path from "node:path";
 import type { EditStore } from "@oh-my-pi/pi-natives";
-import type { ImageContent } from "@oh-my-pi/pi-ai";
+import type { AudioContent, ImageContent } from "@oh-my-pi/pi-ai";
 import { countNewlines, formatAge, formatBytes, isProbablyBinary, readImageMetadata } from "@oh-my-pi/pi-utils";
 import { formatHashlineHeader, formatNumberedLines, splitAddressableFileLines } from "../tools/hashline-format";
 import { normalizeToLF } from "../edit/normalize";
@@ -24,6 +24,7 @@ import { formatDimensionNote, resizeImage } from "./image-resize";
 import { VideoError, buildVideoContactSheetPng, formatVideoDetails, probeVideo, videoMimeForPath } from "./video";
 import { CONVERTIBLE_EXTENSIONS, convertFileWithMarkit } from "./markit";
 import { createVideoPreviewImage, isVideoPath } from "./video-preview";
+import { detectAudioMimeFromPath, MAX_AUDIO_INPUT_BYTES } from "./audio-input";
 
 /** Regex to match @filepath patterns in text */
 const FILE_MENTION_REGEX = /@(?:"([^"]+)"|'([^']+)'|([^\s@]+))/g;
@@ -264,6 +265,36 @@ export async function generateFileMentionMessages(
 				}
 
 				files.push({ path: resolvedPath, content: dimensionNote ?? "", image });
+				continue;
+			}
+
+			const audioMime = await detectAudioMimeFromPath(absolutePath);
+			if (audioMime) {
+				if (stat.size > MAX_AUDIO_INPUT_BYTES) {
+					files.push({
+						path: resolvedPath,
+						content: `(skipped auto-read: audio file too large, ${formatBytes(stat.size)})`,
+						byteSize: stat.size,
+						skippedReason: "tooLarge",
+					});
+					continue;
+				}
+				const buffer = await fs.readFile(absolutePath);
+				if (buffer.length === 0) {
+					continue;
+				}
+				const audio: AudioContent = {
+					type: "audio",
+					mimeType: audioMime,
+					data: buffer.toBase64(),
+					filename: path.basename(absolutePath),
+				};
+				files.push({
+					path: resolvedPath,
+					content: `Audio file [${audioMime}, ${formatBytes(stat.size)}]`,
+					byteSize: stat.size,
+					audio,
+				});
 				continue;
 			}
 

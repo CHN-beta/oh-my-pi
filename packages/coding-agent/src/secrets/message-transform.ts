@@ -511,32 +511,34 @@ type UserFacingMessage = Extract<Message, { role: "user" | "developer" | "toolRe
  * Obfuscate `text` blocks of a content array; image and other blocks pass through. Returns `content`
  * itself when nothing changed. Shared by outbound provider redaction and the advisor's context view.
  */
-export function obfuscateTextBlocks<C extends readonly (TextContent | ImageContent)[]>(
+export function obfuscateTextBlocks<T extends { type: string }>(
 	obfuscator: SecretObfuscator,
-	content: C,
+	content: readonly T[],
 	sharedRegexSecretValues?: ReadonlySet<string>,
-): C | (TextContent | ImageContent)[] {
+): T[] {
 	let changed = false;
-	const result = content.map((block): TextContent | ImageContent => {
+	const result = content.map((block): T => {
 		if (block.type !== "text") return block;
-		const text = obfuscator.obfuscate(block.text, sharedRegexSecretValues);
-		if (text === block.text) return block;
+		const textBlock = block as unknown as TextContent;
+		const text = obfuscator.obfuscate(textBlock.text, sharedRegexSecretValues);
+		if (text === textBlock.text) return block;
 		changed = true;
 		return { ...block, text };
 	});
-	return changed ? result : content;
+	return changed ? result : (content as T[]);
 }
 
 /** Restore placeholders in `text` blocks of a content array; image and other blocks pass through. */
-function deobfuscateTextBlocks(
+function deobfuscateTextBlocks<T extends { type: string }>(
 	obfuscator: SecretObfuscator,
-	content: (TextContent | ImageContent)[],
-): (TextContent | ImageContent)[] {
+	content: T[],
+): T[] {
 	let changed = false;
-	const result = content.map((block): TextContent | ImageContent => {
+	const result = content.map((block): T => {
 		if (block.type !== "text") return block;
-		const text = obfuscator.deobfuscate(block.text);
-		if (text === block.text) return block;
+		const textBlock = block as unknown as TextContent;
+		const text = obfuscator.deobfuscate(textBlock.text);
+		if (text === textBlock.text) return block;
 		changed = true;
 		return { ...block, text };
 	});

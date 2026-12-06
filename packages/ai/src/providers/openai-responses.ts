@@ -1639,7 +1639,9 @@ function responsesPromptCacheBoundary(item: ResponseInput[number]): OpenAIPrompt
 	return isResponsesToolOutputBoundary(item) ? "output" : undefined;
 }
 
-function markedResponsesContent<T extends object>(content: string | T[]): ResponseInputContent[] | T[] | undefined {
+function markedResponsesContent<T extends object>(
+	content: string | T[],
+): Array<{ type: "input_text"; text: string; prompt_cache_breakpoint?: { mode: "explicit" } }> | T[] | undefined {
 	if (typeof content !== "string") {
 		return withOpenAIPromptCacheBreakpoint(content, isResponsesPromptCacheableContentBlock);
 	}

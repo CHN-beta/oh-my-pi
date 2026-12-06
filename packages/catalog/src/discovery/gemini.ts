@@ -257,7 +257,7 @@ function inferReasoningFromIdentity(id: string): boolean {
 	return identity.class === "gemini" && (identity.family === "pro" || revisionAtLeast(identity.revision, "2.5"));
 }
 
-function inferInputFromIdentity(id: string): ("text" | "image")[] {
+function inferInputFromIdentity(id: string): ("text" | "image" | "audio")[] {
 	if (classifyModel("google", id, { lenient: true }).class === "gemini") return ["text", "image"];
 	// residue: non-Gemini rows only name image input as a capability token.
 	const normalized = id.toLowerCase();

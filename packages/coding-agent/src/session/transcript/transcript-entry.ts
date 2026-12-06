@@ -139,7 +139,9 @@ export function textContent(content: string | ReadonlyArray<{ type: string; text
 }
 
 /** Well-formed image blocks in order: a `[Image #N]` marker in the text names the Nth. */
-export function imageContent(content: string | ReadonlyArray<TextContent | ImageContent>): ImageContent[] {
+export function imageContent(
+	content: string | ReadonlyArray<TextContent | ImageContent | { type: "audio" }>,
+): ImageContent[] {
 	if (typeof content === "string") return [];
 	return content.filter(
 		(block): block is ImageContent =>

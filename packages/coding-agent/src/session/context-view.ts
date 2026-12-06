@@ -29,12 +29,19 @@ function opaqueSize(name: string, value: string): string {
 }
 
 /** One text or image block as readable text, without retaining binary data. */
-function summarizeBlockForView(block: TextContent | ImageContent): string {
+function summarizeBlockForView(
+	block: TextContent | ImageContent | { type: "audio"; data: string; mimeType: string },
+): string {
 	if (block.type === "text") return block.text;
+	if (block.type === "audio") {
+		return `[audio · ${block.mimeType} · ~${Math.floor((block.data.length * 3) / 4)} bytes]`;
+	}
 	return `[image · ${block.mimeType} · ~${Math.floor((block.data.length * 3) / 4)} bytes]`;
 }
 
-function summarizeContentForView(content: string | readonly (TextContent | ImageContent)[]): string {
+function summarizeContentForView(
+	content: string | readonly (TextContent | ImageContent | { type: "audio"; data: string; mimeType: string })[],
+): string {
 	return typeof content === "string" ? content : content.map(summarizeBlockForView).join("\n");
 }
 

@@ -50,8 +50,23 @@ export function isImageBlock(value: unknown): value is { type: "image"; data: st
 	);
 }
 
+export function isAudioBlock(value: unknown): value is { type: "audio"; data: string; mimeType?: string } {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		"type" in value &&
+		value.type === "audio" &&
+		"data" in value &&
+		typeof value.data === "string"
+	);
+}
+
 function isImageMimeType(value: unknown): value is string {
 	return typeof value === "string" && value.toLowerCase().startsWith("image/");
+}
+
+function isAudioMimeType(value: unknown): value is string {
+	return typeof value === "string" && value.toLowerCase().startsWith("audio/");
 }
 
 export function isImageDataPayload(value: unknown): value is { data: string; mimeType?: string } {
@@ -59,15 +74,17 @@ export function isImageDataPayload(value: unknown): value is { data: string; mim
 		typeof value === "object" &&
 		value !== null &&
 		"data" in value &&
-		typeof (value as { data?: string }).data === "string" &&
-		(isImageBlock(value) || ("mimeType" in value && isImageMimeType((value as { mimeType?: unknown }).mimeType)))
+		typeof value.data === "string" &&
+		(isImageBlock(value) ||
+			isAudioBlock(value) ||
+			("mimeType" in value && (isImageMimeType(value.mimeType) || isAudioMimeType(value.mimeType))))
 	);
 }
 
 /**
- * True when an image payload sits in a persistence position whose base64 is
+ * True when a media payload (image or audio) sits in a persistence position whose base64 is
  * externalized to the blob store instead of truncated as a generic string: a
- * `content` image block, an `images[]` entry, or a snapcompact frame under
+ * `content` image/audio block, an `images[]` / `audio` entry, or a snapcompact frame under
  * `frames[]`. The eager load path uses the same position check but deliberately
  * leaves snapcompact frames as references for lazy context rebuilding.
  */
@@ -76,9 +93,15 @@ export function isExternalizableImagePosition(
 	key: string | undefined,
 ): value is { data: string; mimeType?: string } {
 	if (!isImageDataPayload(value)) return false;
-	return (key === TEXT_CONTENT_KEY && isImageBlock(value)) || key === "images" || key === SNAPCOMPACT_FRAMES_KEY;
+	return (
+		(key === TEXT_CONTENT_KEY && (isImageBlock(value) || isAudioBlock(value))) ||
+		key === "images" ||
+		key === "audio" ||
+		key === SNAPCOMPACT_FRAMES_KEY
+	);
 }
 
+export const isExternalizableMediaPosition = isExternalizableImagePosition;
 function shouldExternalizeImagePayload(
 	value: unknown,
 	key: string | undefined,

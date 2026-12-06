@@ -464,7 +464,7 @@ async function plainResult<TDetails>(
 
 /** `result` with its text blocks replaced by one block of `text`, its other blocks after it. */
 function withShapedText<TDetails>(result: AgentToolResult<TDetails>, text: string): AgentToolResult<TDetails> {
-	const content: (TextContent | ImageContent)[] = [{ type: "text", text }];
+	const content: AgentToolResult<TDetails>["content"] = [{ type: "text", text }];
 	for (const block of result.content) {
 		if (block.type !== "text") content.push(block);
 	}
@@ -543,8 +543,8 @@ export async function shapeCalledTool(session: ToolSession, call: CalledToolResu
 }
 
 /** `content` with its text blocks replaced by one block of `text`, where the first was; other blocks stay in order. */
-function withText(content: readonly (TextContent | ImageContent)[], text: string): (TextContent | ImageContent)[] {
-	const out: (TextContent | ImageContent)[] = [];
+function withText(content: AgentToolResult["content"], text: string): AgentToolResult["content"] {
+	const out: AgentToolResult["content"] = [];
 	let placed = false;
 	for (const block of content) {
 		if (block.type !== "text") out.push(block);

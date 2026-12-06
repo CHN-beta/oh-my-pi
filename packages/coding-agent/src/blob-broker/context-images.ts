@@ -53,7 +53,7 @@ function mapContextImages(context: Context, mapBlock: (block: ImageContent) => I
 	const messages = context.messages.map(message => {
 		if (!isImageBearing(message) || !Array.isArray(message.content)) return message;
 		let contentChanged = false;
-		const content = message.content.map((block): TextContent | ImageContent => {
+		const content = message.content.map(block => {
 			if (block.type !== "image") return block;
 			const next = mapBlock(block);
 			if (next !== block) contentChanged = true;
@@ -113,7 +113,7 @@ export async function inlineContextImages(
 			if (!isImageBearing(message) || !Array.isArray(message.content)) return message;
 			let contentChanged = false;
 			const content = await Promise.all(
-				message.content.map(async (block): Promise<TextContent | ImageContent> => {
+				message.content.map(async block => {
 					if (block.type !== "image" || (!block.url && !block.providerFile)) return block;
 					contentChanged = true;
 					const { url: _url, providerFile: _providerFile, ...rest } = block;

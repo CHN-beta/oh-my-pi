@@ -36,7 +36,7 @@ import { anthropicHostRunsTool } from "@oh-my-pi/pi-ai/providers/anthropic";
 import { prewarmModelConnection } from "@oh-my-pi/pi-ai/providers/connection-prewarm";
 import { isOpenAICodexWebSocketPreferred } from "@oh-my-pi/pi-ai/providers/openai-codex-transport";
 import { withCredentialRedaction } from "@oh-my-pi/pi-ai/providers/transform-messages";
-import { sendsImageInputOnWire } from "@oh-my-pi/pi-ai/providers/vision-guard";
+import { sendsAudioInputOnWire, sendsImageInputOnWire } from "@oh-my-pi/pi-ai/providers/vision-guard";
 import { syncOpenAIResponsesHistoryTexts } from "@oh-my-pi/pi-ai/utils";
 import { FALLBACK_DIALECT, preferredDialect } from "@oh-my-pi/pi-catalog/identity";
 import { $env, isInteractiveHost } from "@oh-my-pi/pi-utils/env";
@@ -242,6 +242,7 @@ import {
 	type CustomMessage,
 	convertToLlm,
 	LSP_LATE_DIAGNOSTIC_MESSAGE_TYPE,
+	replaceLlmAudioWithText,
 	replaceLlmImagesWithText,
 	USER_INTERRUPT_LABEL,
 	wrapSteeringForModel,
@@ -4948,18 +4949,23 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// Read both dynamically so a `/model` switch or setting change takes
 		// effect on the next turn.
 		const convertToLlmWithBlockImages = (messages: AgentMessage[], reader: Model | undefined): Message[] => {
-			const converted = convertToLlm(messages, reader);
-			if (cfgImagesBlockImages.get(settings)) {
-				return replaceLlmImagesWithText(converted, "Image reading is disabled.");
-			}
+			let result = convertToLlm(messages, reader);
 			const activeModel = agent?.state.model ?? model;
-			if (activeModel && !sendsImageInputOnWire(activeModel)) {
-				return replaceLlmImagesWithText(
-					converted,
+			if (cfgImagesBlockImages.get(settings)) {
+				result = replaceLlmImagesWithText(result, "Image reading is disabled.");
+			} else if (activeModel && !sendsImageInputOnWire(activeModel)) {
+				result = replaceLlmImagesWithText(
+					result,
 					"[image omitted: the active model does not support image input]",
 				);
 			}
-			return converted;
+			if (activeModel && !sendsAudioInputOnWire(activeModel)) {
+				result = replaceLlmAudioWithText(
+					result,
+					"[audio omitted: the active model does not support audio input]",
+				);
+			}
+			return result;
 		};
 
 		// Final convertToLlm: live provider replay drops API-level refusal errors,

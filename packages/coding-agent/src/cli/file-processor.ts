@@ -3,7 +3,7 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { ImageContent } from "@oh-my-pi/pi-ai";
+import type { AudioContent, ImageContent } from "@oh-my-pi/pi-ai";
 import { getProjectDir, isEnoent, readImageMetadata } from "@oh-my-pi/pi-utils";
 import chalk from "@oh-my-pi/pi-utils/chalk";
 import { resolveReadPath } from "../tools/path-utils";
@@ -18,15 +18,18 @@ import {
 	videoMimeForPath,
 } from "../utils/video";
 import { createVideoPreviewImage, isVideoPath } from "../utils/video-preview";
+import { detectAudioMimeFromPath, MAX_AUDIO_INPUT_BYTES } from "../utils/audio-input";
 
 // Keep CLI startup responsive and avoid OOM when users pass huge files.
 // If a file exceeds these limits, we include it as a path-only <file/> block.
 const MAX_CLI_TEXT_BYTES = 5 * 1024 * 1024; // 5MB
 const MAX_CLI_IMAGE_BYTES = 25 * 1024 * 1024; // 25MB
+const MAX_CLI_AUDIO_BYTES = MAX_AUDIO_INPUT_BYTES;
 
 export interface ProcessedFiles {
 	text: string;
 	images: ImageContent[];
+	audio: AudioContent[];
 }
 
 export interface ProcessFileOptions {
@@ -39,6 +42,7 @@ export async function processFileArguments(fileArgs: string[], options?: Process
 	const autoResizeImages = options?.autoResizeImages ?? true;
 	let text = "";
 	const images: ImageContent[] = [];
+	const audio: AudioContent[] = [];
 
 	for (const fileArg of fileArgs) {
 		// Expand and resolve path (handles ~ expansion and macOS screenshot Unicode spaces)
@@ -73,6 +77,28 @@ export async function processFileArguments(fileArgs: string[], options?: Process
 				const reason = error instanceof VideoError ? error.message : "video preview failed";
 				text += `<file name="${absolutePath}">(skipped: ${reason})</file>\n`;
 			}
+			continue;
+		}
+		const audioMime = !mimeType ? await detectAudioMimeFromPath(absolutePath) : null;
+		if (audioMime) {
+			if (stat.size > MAX_CLI_AUDIO_BYTES) {
+				console.error(
+					chalk.yellow(
+						`Warning: Skipping audio file contents (too large: ${formatBytes(stat.size)}): ${absolutePath}`,
+					),
+				);
+				text += `<file name="${absolutePath}">(skipped: audio file too large, ${formatBytes(stat.size)})</file>\n`;
+				continue;
+			}
+			const audioBuffer = await Bun.file(absolutePath).bytes();
+			if (audioBuffer.length === 0) continue;
+			audio.push({
+				type: "audio",
+				mimeType: audioMime,
+				data: audioBuffer.toBase64(),
+				filename: path.basename(absolutePath),
+			});
+			text += `<file name="${absolutePath}">Audio file [${audioMime}, ${formatBytes(stat.size)}]</file>\n`;
 			continue;
 		}
 		const maxBytes = mimeType ? MAX_CLI_IMAGE_BYTES : MAX_CLI_TEXT_BYTES;
@@ -158,5 +184,5 @@ export async function processFileArguments(fileArgs: string[], options?: Process
 		}
 	}
 
-	return { text, images };
+	return { text, images, audio };
 }

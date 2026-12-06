@@ -3796,7 +3796,14 @@ function buildMcpSuccess(content: ToolResultMessage["content"]) {
 									mimeType: item.mimeType,
 								}),
 							}
-						: { case: "text", value: create(proto.McpTextContentSchema, { text: item.text }) },
+						: item.type === "audio"
+							? {
+									case: "text",
+									value: create(proto.McpTextContentSchema, {
+										text: "[audio omitted: model does not support audio]",
+									}),
+								}
+							: { case: "text", value: create(proto.McpTextContentSchema, { text: item.text }) },
 			}),
 		),
 		isError: false,
@@ -4270,7 +4277,7 @@ interface CursorTurnBinding {
 
 /** Chains `Bun.hash` over message parts from `seed`, without copying them. */
 function hashCursorParts(
-	parts: string | readonly (TextContent | ImageContent)[],
+	parts: CursorUserContent,
 	seed: number | bigint,
 ): number | bigint {
 	if (typeof parts === "string") return Bun.hash(parts, seed);
@@ -4492,7 +4499,7 @@ export function buildMcpToolDefinitions(
 	});
 }
 
-type CursorUserContent = string | (TextContent | ImageContent)[];
+type CursorUserContent = string | (TextContent | ImageContent | { type: "audio"; mimeType: string; data: string })[];
 
 /** A user message's text: a string trimmed, text parts joined by newlines. */
 function userContentText(content: CursorUserContent): string {
@@ -4515,6 +4522,8 @@ function buildCursorRootPromptContent(content: CursorUserContent): CursorRootPro
 		if (item.type === "text") {
 			const text = item.text.trim();
 			if (text) parts.push({ type: "text", text });
+		} else if (item.type === "audio") {
+			parts.push({ type: "text", text: "[audio omitted: model does not support audio]" });
 		} else if (isUnresolvedBlobRef(item.data) && !item.url) {
 			parts.push({ type: "text", text: UNRESOLVED_BLOB_IMAGE_PLACEHOLDER });
 		} else {

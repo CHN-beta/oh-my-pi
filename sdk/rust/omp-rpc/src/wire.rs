@@ -339,6 +339,75 @@ impl<'de> Deserialize<'de> for ImageContent {
 	}
 }
 
+/// Inline audio; also the shape hosts send with prompts.
+///
+/// Open record: declared fields are decoded leniently (a value that does not fit stays
+/// in `extra`) and every other key is kept in `extra`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AudioContent {
+	pub r#type: Option<LitAudio>,
+	/// Base64-encoded audio bytes.
+	pub data: Option<String>,
+	pub mime_type: Option<String>,
+	pub duration_ms: Option<f64>,
+	pub filename: Option<String>,
+	pub provider_file: Option<Map<String, Value>>,
+	/// Every key not decoded into a declared field.
+	pub extra: Map<String, Value>,
+}
+
+impl Serialize for AudioContent {
+	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		let mut map = serializer.serialize_map(None)?;
+		if let Some(value) = &self.r#type {
+			map.serialize_entry("type", value)?;
+		}
+		if let Some(value) = &self.data {
+			map.serialize_entry("data", value)?;
+		}
+		if let Some(value) = &self.mime_type {
+			map.serialize_entry("mimeType", value)?;
+		}
+		if let Some(value) = &self.duration_ms {
+			map.serialize_entry("durationMs", value)?;
+		}
+		if let Some(value) = &self.filename {
+			map.serialize_entry("filename", value)?;
+		}
+		if let Some(value) = &self.provider_file {
+			map.serialize_entry("providerFile", value)?;
+		}
+		for (key, value) in &self.extra {
+			match key.as_str() {
+				"type" if self.r#type.is_some() => continue,
+				"data" if self.data.is_some() => continue,
+				"mimeType" if self.mime_type.is_some() => continue,
+				"durationMs" if self.duration_ms.is_some() => continue,
+				"filename" if self.filename.is_some() => continue,
+				"providerFile" if self.provider_file.is_some() => continue,
+				_ => {}
+			}
+			map.serialize_entry(key, value)?;
+		}
+		map.end()
+	}
+}
+
+impl<'de> Deserialize<'de> for AudioContent {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		let mut extra = Map::<String, Value>::deserialize(deserializer)?;
+		Ok(Self {
+			r#type: take(&mut extra, "type"),
+			data: take(&mut extra, "data"),
+			mime_type: take(&mut extra, "mimeType"),
+			duration_ms: take(&mut extra, "durationMs"),
+			filename: take(&mut extra, "filename"),
+			provider_file: take(&mut extra, "providerFile"),
+			extra,
+		})
+	}
+}
+
 ///
 /// Open record: declared fields are decoded leniently (a value that does not fit stays
 /// in `extra`) and every other key is kept in `extra`.
@@ -510,6 +579,8 @@ pub enum UserContent {
 	Text(TextContent),
 	/// Inline image; also the shape hosts send with prompts.
 	Image(ImageContent),
+	/// Inline audio; also the shape hosts send with prompts.
+	Audio(AudioContent),
 }
 
 impl UserContent {
@@ -518,6 +589,7 @@ impl UserContent {
 		let decode: fn(Value) -> Result<Self, serde_json::Error> = match value.get("type").and_then(Value::as_str) {
 			Some("text") => |value| serde_json::from_value(value).map(Self::Text),
 			Some("image") => |value| serde_json::from_value(value).map(Self::Image),
+			Some("audio") => |value| serde_json::from_value(value).map(Self::Audio),
 			other => {
 				return Err(serde_json::Error::custom(format!("unknown UserContent type {other:?}")));
 			}
@@ -531,6 +603,7 @@ impl Serialize for UserContent {
 		match self {
 			Self::Text(member) => serialize_tagged(member, &[("type", "text")], serializer),
 			Self::Image(member) => serialize_tagged(member, &[("type", "image")], serializer),
+			Self::Audio(member) => serialize_tagged(member, &[("type", "audio")], serializer),
 		}
 	}
 }
@@ -1657,6 +1730,7 @@ pub struct FileMentionItem {
 	pub byte_size: Option<i64>,
 	pub skipped_reason: Option<FileMentionItemSkippedReason>,
 	pub image: Option<ImageContent>,
+	pub audio: Option<AudioContent>,
 	/// Every key not decoded into a declared field.
 	pub extra: Map<String, Value>,
 }
@@ -1682,6 +1756,9 @@ impl Serialize for FileMentionItem {
 		if let Some(value) = &self.image {
 			map.serialize_entry("image", value)?;
 		}
+		if let Some(value) = &self.audio {
+			map.serialize_entry("audio", value)?;
+		}
 		for (key, value) in &self.extra {
 			match key.as_str() {
 				"path" if self.path.is_some() => continue,
@@ -1690,6 +1767,7 @@ impl Serialize for FileMentionItem {
 				"byteSize" if self.byte_size.is_some() => continue,
 				"skippedReason" if self.skipped_reason.is_some() => continue,
 				"image" if self.image.is_some() => continue,
+				"audio" if self.audio.is_some() => continue,
 				_ => {}
 			}
 			map.serialize_entry(key, value)?;
@@ -1708,6 +1786,7 @@ impl<'de> Deserialize<'de> for FileMentionItem {
 			byte_size: take(&mut extra, "byteSize"),
 			skipped_reason: take(&mut extra, "skippedReason"),
 			image: take(&mut extra, "image"),
+			audio: take(&mut extra, "audio"),
 			extra,
 		})
 	}
@@ -2633,7 +2712,7 @@ pub struct ModelInfo {
 	#[serde(rename = "baseUrl")]
 	pub base_url: String,
 	pub reasoning: bool,
-	/// Accepted input modalities, e.g. `text`, `image`.
+	/// Accepted input modalities, e.g. `text`, `image`, `audio`.
 	pub input: Vec<String>,
 	pub cost: ModelCost,
 	/// Null when the provider does not report a limit.
@@ -5407,6 +5486,9 @@ pub struct PromptParams {
 	/// Images attached to the message.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub images: Option<Vec<ImageContent>>,
+	/// Audio clips attached to the message.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub audio: Option<Vec<AudioContent>>,
 	#[serde(rename = "streamingBehavior", default, skip_serializing_if = "Option::is_none")]
 	pub streaming_behavior: Option<StreamingBehavior>,
 }
@@ -5417,6 +5499,9 @@ pub struct SteerParams {
 	/// Images attached to the message.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub images: Option<Vec<ImageContent>>,
+	/// Audio clips attached to the message.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub audio: Option<Vec<AudioContent>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -5425,6 +5510,9 @@ pub struct FollowUpParams {
 	/// Images attached to the message.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub images: Option<Vec<ImageContent>>,
+	/// Audio clips attached to the message.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub audio: Option<Vec<AudioContent>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -5444,6 +5532,9 @@ pub struct AbortAndPromptParams {
 	/// Images attached to the message.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub images: Option<Vec<ImageContent>>,
+	/// Audio clips attached to the message.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub audio: Option<Vec<AudioContent>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -5985,6 +6076,27 @@ impl ImageContentDetail {
 	}
 }
 
+/// The constant `"audio"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct LitAudio;
+
+impl Serialize for LitAudio {
+	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		serializer.serialize_str("audio")
+	}
+}
+
+impl<'de> Deserialize<'de> for LitAudio {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		let value = Value::deserialize(deserializer)?;
+		if value.as_str() == Some("audio") {
+			Ok(Self)
+		} else {
+			Err(D::Error::custom(format!("expected \"audio\", got {value}")))
+		}
+	}
+}
+
 /// The constant `"toolCall"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct LitToolCall;
@@ -6412,6 +6524,9 @@ pub struct PromptCommand {
 	/// Images attached to the message.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub images: Option<Vec<ImageContent>>,
+	/// Audio clips attached to the message.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub audio: Option<Vec<AudioContent>>,
 	#[serde(rename = "streamingBehavior", default, skip_serializing_if = "Option::is_none")]
 	pub streaming_behavior: Option<StreamingBehavior>,
 }
@@ -6433,6 +6548,9 @@ pub struct SteerCommand {
 	/// Images attached to the message.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub images: Option<Vec<ImageContent>>,
+	/// Audio clips attached to the message.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub audio: Option<Vec<AudioContent>>,
 }
 
 impl Command for SteerCommand {
@@ -6453,6 +6571,9 @@ pub struct FollowUpCommand {
 	/// Images attached to the message.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub images: Option<Vec<ImageContent>>,
+	/// Audio clips attached to the message.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub audio: Option<Vec<AudioContent>>,
 }
 
 impl Command for FollowUpCommand {
@@ -6524,6 +6645,9 @@ pub struct AbortAndPromptCommand {
 	/// Images attached to the message.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub images: Option<Vec<ImageContent>>,
+	/// Audio clips attached to the message.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub audio: Option<Vec<AudioContent>>,
 }
 
 impl Command for AbortAndPromptCommand {

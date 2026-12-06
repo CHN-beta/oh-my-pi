@@ -174,27 +174,28 @@ async function resizeAnthropicImageBlock(block: ImageContent, caps: AnthropicIma
 	}
 }
 
-async function resizeAnthropicImageContent(
-	content: (TextContent | ImageContent)[],
+async function resizeAnthropicImageContent<T extends { type: string }>(
+	content: T[],
 	state: { resized: number },
 	limit: ResizeLimiter,
 	caps: AnthropicImageCaps,
-): Promise<(TextContent | ImageContent)[]> {
+): Promise<T[]> {
 	let changed = false;
 	const cache = anthropicImageResizeCache(caps);
 	const next = await Promise.all(
 		content.map(async block => {
 			if (block.type !== "image") return block;
-			let resized = cache.get(block);
+			const imageBlock = block as unknown as ImageContent;
+			let resized = cache.get(imageBlock);
 			if (resized === undefined) {
-				resized = await limit(() => resizeAnthropicImageBlock(block, caps));
-				cache.set(block, resized);
+				resized = await limit(() => resizeAnthropicImageBlock(imageBlock, caps));
+				cache.set(imageBlock, resized);
 			}
-			if (resized !== block) {
+			if (resized !== imageBlock) {
 				changed = true;
 				state.resized++;
 			}
-			return resized;
+			return resized as unknown as T;
 		}),
 	);
 	return changed ? next : content;

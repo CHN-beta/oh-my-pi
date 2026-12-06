@@ -4485,7 +4485,11 @@ function normalizeInputMessageContent(
 	model: Model<"openai-codex-responses">,
 	content:
 		| string
-		| Array<{ type: "text"; text: string } | { type: "image"; mimeType: string; data: string; url?: string }>,
+		| ReadonlyArray<
+				| { type: "text"; text: string }
+				| { type: "image"; mimeType: string; data: string; url?: string }
+				| { type: "audio"; mimeType: string; data: string }
+		  >,
 ): ResponseInputContent[] {
 	// gpt-5.x codex rejects reserved Harmony control-token spellings in input
 	// data; escape the transport copy of untrusted user text so ordinary docs or
@@ -4503,6 +4507,7 @@ function normalizeInputMessageContent(
 			model.input.includes("image"),
 			model.compat.supportsImageDetailOriginal,
 			escapeControlTokens,
+			model.input.includes("audio"),
 		) ?? []
 	);
 }

@@ -2261,7 +2261,15 @@ function buildGitLabDuoWorkflowActionResponse(
 }
 
 function gitLabToolResultToText(toolResult: ToolResultMessage): string {
-	return toolResult.content.map(item => (item.type === "text" ? item.text : `[${item.mimeType} image]`)).join("\n");
+	return toolResult.content
+		.map(item =>
+			item.type === "text"
+				? item.text
+				: item.type === "audio"
+					? "[audio omitted: model does not support audio]"
+					: `[${item.mimeType} image]`,
+		)
+		.join("\n");
 }
 
 function buildGitLabMcpToolDefinition(tool: Tool): GitLabMcpToolDefinition {

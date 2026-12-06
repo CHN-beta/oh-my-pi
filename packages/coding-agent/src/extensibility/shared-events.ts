@@ -382,7 +382,7 @@ interface ToolResultEventBase extends ToolEventIdentity {
 	/** Tool input parameters */
 	input: Record<string, unknown>;
 	/** Full content array (text and images) */
-	content: (TextContent | ImageContent)[];
+	content: (TextContent | ImageContent | { type: "audio"; data: string; mimeType: string })[];
 	/** Whether the tool execution was an error */
 	isError: boolean;
 }
@@ -525,7 +525,7 @@ export function buildAggregatedToolCallResult(
  */
 export interface ToolResultEventResult {
 	/** Replacement content array (text and images) */
-	content?: (TextContent | ImageContent)[];
+	content?: (TextContent | ImageContent | { type: "audio"; data: string; mimeType: string })[];
 	/** Replacement details */
 	details?: unknown;
 	/** Override isError flag */

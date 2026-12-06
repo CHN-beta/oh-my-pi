@@ -14,7 +14,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
-import type { ImageContent, Model } from "@oh-my-pi/pi-ai";
+import type { AudioContent, ImageContent, Model, TextContent } from "@oh-my-pi/pi-ai";
 import { getOAuthProviders } from "@oh-my-pi/pi-ai/oauth";
 import { toolWireSchema } from "@oh-my-pi/pi-ai/utils/schema";
 import { routedModelsAreEqual } from "@oh-my-pi/pi-catalog/models";
@@ -307,12 +307,17 @@ export async function runRpcSkillCommand(
 	prebuilt?: BuiltSkillPromptMessage,
 	onPromptAdmitted?: () => void,
 	images?: ImageContent[],
+	audio?: AudioContent[],
 ): Promise<boolean> {
 	const built = prebuilt ?? (await session.buildUserSkillPrompt(invocation.skill, invocation));
+	const mediaBlocks = [...(images ?? []), ...(audio ?? [])];
 	return session.promptCustomMessage(
 		{
 			customType: SKILL_PROMPT_MESSAGE_TYPE,
-			content: images?.length ? [{ type: "text", text: built.message }, ...images] : built.message,
+			content:
+				mediaBlocks.length > 0
+					? ([{ type: "text", text: built.message }, ...mediaBlocks] as Array<TextContent | ImageContent>)
+					: built.message,
 			display: true,
 			details: built.details,
 			attribution: "user",
@@ -342,6 +347,7 @@ export async function dispatchRpcSkillPrompt(input: {
 	onError: (error: Error) => void;
 	extensionUserMessageTracker: RpcExtensionUserMessageTracker;
 	images?: ImageContent[];
+	audio?: AudioContent[];
 	isCurrent?: () => boolean | Promise<boolean>;
 }): Promise<RpcSkillCommandResult | "cancelled" | null> {
 	const invocation = resolveRpcSkillInvocation(input.session, input.message);
@@ -365,6 +371,7 @@ export async function dispatchRpcSkillPrompt(input: {
 				built,
 				onPromptAdmitted,
 				input.images,
+				input.audio,
 			),
 		results: input.results,
 		onError: input.onError,
@@ -2044,6 +2051,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			// Close the realtime call (microphone, socket) before the session it delegates into.
 			dictationBridge.dispose();
 			await liveBridge.stop();
+			unsubscribeSessionName();
 			await session.dispose();
 			// Releasing the session's leases starts private unit shutdown, but
 			// process.exit() cannot await the host's registered exit callback.
@@ -2081,6 +2089,13 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 	session.subscribeCommandMetadataChanged(() => {
 		void emitAvailableCommandsUpdate();
 	});
+	const unsubscribeSessionName = session.sessionManager.onSessionNameChanged(() => {
+		output({
+			type: "session_info_update",
+			title: session.sessionName,
+			sessionId: session.sessionManager.getSessionId(),
+		});
+	});
 	await emitAvailableCommandsUpdate();
 
 	const inputGate = new RpcUserInputGate();
@@ -2104,6 +2119,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			if (!(await isCurrent())) return "cancelled";
 			let text = command.message;
 			let images = command.images;
+			const audio = command.audio;
 			const runner = session.extensionRunner;
 			if (runner?.hasHandlers("input")) {
 				const result = await runner.emitInput(text, images, "rpc");
@@ -2113,13 +2129,13 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 				if (result.images !== undefined) images = result.images;
 			}
 			if (!(await isCurrent())) return "cancelled";
-			if (!text.trim() && !images?.length) return "local";
+			if (!text.trim() && !images?.length && !audio?.length) return "local";
 			if (command.type === "steer") {
-				await session.steer(text, images);
+				await session.steer(text, images, audio?.length ? { audio } : undefined);
 				return "admitted";
 			}
 			if (command.type === "follow_up") {
-				await session.followUp(text, images);
+				await session.followUp(text, images, audio?.length ? { audio } : undefined);
 				return "admitted";
 			}
 			if (command.type === "prompt") {
@@ -2133,6 +2149,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 					onError: onPromptError(command.id, "prompt"),
 					extensionUserMessageTracker,
 					images,
+					audio,
 					isCurrent,
 				});
 				if (skillResult === "cancelled") return "cancelled";
@@ -2168,11 +2185,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 						shutdownCoordinator.track(task().finally(() => builtinCommandAborts.delete(builtinAbort)));
 					},
 					notifyTitleChanged: async () => {
-						output({
-							type: "session_info_update",
-							title: session.sessionName,
-							sessionId: session.sessionManager.getSessionId(),
-						});
+						// session_info_update is emitted by sessionManager.onSessionNameChanged.
 					},
 					notifyConfigChanged: async () => {
 						output({ type: "config_update", model: session.model, thinkingLevel: session.thinkingLevel });
@@ -2204,6 +2217,7 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 				startPrompt: onPromptAdmitted =>
 					session.prompt(text, {
 						images,
+						...(audio?.length ? { audio } : {}),
 						...(command.type === "prompt" ? { streamingBehavior: command.streamingBehavior } : {}),
 						onPromptAdmitted,
 					}),

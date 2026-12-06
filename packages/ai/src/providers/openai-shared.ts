@@ -43,6 +43,7 @@ import { parseToolCallArguments, replayableToolCallArguments } from "../utils/to
 import {
 	type Api,
 	type AssistantMessage,
+	type AudioContent,
 	type CacheRetention,
 	type ComputerAction,
 	type ComputerToolCallMetadata,
@@ -67,6 +68,7 @@ import {
 	type ToolCall,
 	type ToolResultMessage,
 	type Usage,
+	type UserContentBlock,
 } from "../types";
 import { mergeHeaders } from "./anthropic-headers";
 import { resolveCopilotRequestIdentity } from "./github-copilot-headers";
@@ -143,8 +145,20 @@ import {
 	setHeaderIfAbsent,
 } from "./inference-headers";
 import { isMalformedToolCallName, isValidToolCallId, transformMessages } from "./transform-messages";
-import { isUnresolvedBlobRef, UNRESOLVED_BLOB_IMAGE_PLACEHOLDER } from "../utils/blob-ref";
-import { joinTextWithImagePlaceholder, NON_VISION_IMAGE_PLACEHOLDER, partitionVisionContent } from "./vision-guard";
+import {
+	isUnresolvedBlobRef,
+	UNRESOLVED_BLOB_AUDIO_PLACEHOLDER,
+	UNRESOLVED_BLOB_IMAGE_PLACEHOLDER,
+} from "../utils/blob-ref";
+import {
+	audioMimeToOpenAIFormat,
+	joinTextWithImagePlaceholder,
+	joinTextWithMediaPlaceholders,
+	NON_AUDIO_PLACEHOLDER,
+	NON_VISION_IMAGE_PLACEHOLDER,
+	partitionMediaContent,
+	partitionVisionContent,
+} from "./vision-guard";
 
 export interface OpenAIModelIdentity {
 	provider: string;
@@ -2003,11 +2017,25 @@ function convertResponsesInputImage(image: ImageContent, supportsImageDetailOrig
 	};
 }
 
+function convertResponsesInputAudio(audio: AudioContent): ResponseInputContent {
+	if (isUnresolvedBlobRef(audio.data)) {
+		return { type: "input_text", text: UNRESOLVED_BLOB_AUDIO_PLACEHOLDER };
+	}
+	return {
+		type: "input_audio",
+		input_audio: {
+			data: audio.data,
+			format: audioMimeToOpenAIFormat(audio.mimeType),
+		},
+	};
+}
+
 export function convertResponsesInputContent(
-	content: string | Array<TextContent | ImageContent>,
+	content: string | ReadonlyArray<UserContentBlock>,
 	supportsImages: boolean,
 	supportsImageDetailOriginal: boolean,
 	escapeControlTokens = false,
+	supportsAudio = false,
 ): ResponseInputContent[] | undefined {
 	if (typeof content === "string") {
 		if (content.trim().length === 0) return undefined;
@@ -2020,7 +2048,10 @@ export function convertResponsesInputContent(
 		];
 	}
 
-	const { textBlocks, imageBlocks, omittedImages } = partitionVisionContent(content, supportsImages);
+	const { textBlocks, imageBlocks, audioBlocks, omittedImages, omittedAudio } = partitionMediaContent(content, {
+		supportsImages,
+		supportsAudio,
+	});
 	const normalizedContent: ResponseInputContent[] = [];
 	for (const item of textBlocks) {
 		const raw = item.text.toWellFormed();
@@ -2034,10 +2065,19 @@ export function convertResponsesInputContent(
 	for (const item of imageBlocks) {
 		normalizedContent.push(convertResponsesInputImage(item, supportsImageDetailOriginal));
 	}
+	for (const item of audioBlocks) {
+		normalizedContent.push(convertResponsesInputAudio(item));
+	}
 	if (omittedImages) {
 		normalizedContent.push({
 			type: "input_text",
 			text: NON_VISION_IMAGE_PLACEHOLDER,
+		} satisfies ResponseInputText);
+	}
+	if (omittedAudio) {
+		normalizedContent.push({
+			type: "input_text",
+			text: NON_AUDIO_PLACEHOLDER,
 		} satisfies ResponseInputText);
 	}
 	return normalizedContent.length > 0 ? normalizedContent : undefined;
@@ -2492,6 +2532,7 @@ export function buildResponsesInput<TApi extends Api>(options: BuildResponsesInp
 				options.model.input.includes("image"),
 				supportsImageDetailOriginal,
 				escapeControlTokens,
+				options.model.input.includes("audio"),
 			);
 			if (!content) continue;
 			const developerText =
@@ -2989,20 +3030,31 @@ export function encodeResponsesToolResultOutput<TApi extends Api>(
 	supportsImageDetailOriginal: boolean,
 ): ResponsesToolResultOutputEncoding {
 	const supportsImages = model.input.includes("image");
+	const supportsAudio = model.input.includes("audio");
 	const textResult = toolResult.content
 		.filter((block): block is TextContent => block.type === "text")
 		.map(block => block.text)
 		.join("\n");
 	const hasImages = toolResult.content.some((block): block is ImageContent => block.type === "image");
+	const hasAudio = toolResult.content.some((block): block is AudioContent => block.type === "audio");
 	const omittedImages = hasImages && !supportsImages;
+	const omittedAudio = hasAudio && !supportsAudio;
+	const attachedImages = hasImages && supportsImages;
+	const attachedAudio = hasAudio && supportsAudio;
+	const fallbackText =
+		attachedImages && attachedAudio
+			? "(see attached media)"
+			: attachedImages
+				? "(see attached image)"
+				: attachedAudio
+					? "(see attached audio)"
+					: "";
 	const rawOutput = (
-		omittedImages
-			? joinTextWithImagePlaceholder(textResult, true)
+		omittedImages || omittedAudio
+			? joinTextWithMediaPlaceholders(textResult.length > 0 ? textResult : fallbackText, omittedImages, omittedAudio)
 			: textResult.length > 0
 				? textResult
-				: hasImages
-					? "(see attached image)"
-					: ""
+				: fallbackText
 	).toWellFormed();
 	const escapeControlTokens = isHarmonyDialectModel(model);
 	// Harmony-server models reject reserved control-token spellings even as tool
@@ -3010,9 +3062,18 @@ export function encodeResponsesToolResultOutput<TApi extends Api>(
 	// session (#6913). Covers every downstream branch that consumes `output`.
 	const outputText = escapeControlTokens ? escapeHarmonyControlTokens(rawOutput) : rawOutput;
 	const output: string | ResponseInputContent[] =
-		hasImages && supportsImages
+		attachedImages || attachedAudio
 			? toolResult.content.map((block): ResponseInputContent => {
-					if (block.type === "image") return convertResponsesInputImage(block, supportsImageDetailOriginal);
+					if (block.type === "image") {
+						return supportsImages
+							? convertResponsesInputImage(block, supportsImageDetailOriginal)
+							: { type: "input_text", text: NON_VISION_IMAGE_PLACEHOLDER };
+					}
+					if (block.type === "audio") {
+						return supportsAudio
+							? convertResponsesInputAudio(block)
+							: { type: "input_text", text: NON_AUDIO_PLACEHOLDER };
+					}
 					const text = block.text.toWellFormed();
 					return {
 						type: "input_text",
@@ -3096,7 +3157,7 @@ export function appendResponsesToolResultMessages<TApi extends Api>(
 			type: "function_call_output",
 			call_id: normalized.callId,
 			output,
-		});
+		} as ResponseInput[number]);
 	}
 }
 
