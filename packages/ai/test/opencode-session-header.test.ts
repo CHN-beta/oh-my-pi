@@ -437,6 +437,31 @@ describe("generic x-session-id fallback", () => {
 		});
 		expect(official.defaultHeaders["x-session-id"]).toBeUndefined();
 	});
+
+	it("sends x-session-id to custom google-generative-ai gateways, not to official Google", async () => {
+		const customGoogle = model(
+			"google-generative-ai",
+			"cliproxyapi",
+			"gemini-4-neon",
+			"https://proxy.example/v1beta",
+		);
+		const [custom, side] = await wireHeaders(
+			customGoogle,
+			[{ sessionId: "session-1" }, { sessionId: "parent:side:1", parentSessionId: "parent" }],
+			googleSse,
+		);
+		expect(custom.get("x-session-id")).toBe("session-1");
+		expect(side.get("x-session-id")).toBe("parent");
+
+		const officialGoogle = model(
+			"google-generative-ai",
+			"google",
+			"gemini-2.5-flash",
+			"https://generativelanguage.googleapis.com/v1beta",
+		);
+		const [official] = await wireHeaders(officialGoogle, [{ sessionId: "session-1" }], googleSse);
+		expect(official.get("x-session-id")).toBeNull();
+	});
 });
 
 // #20261: side turns send their own `:side:` sessionId plus `parentSessionId`;

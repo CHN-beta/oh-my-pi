@@ -272,7 +272,12 @@ type ModelTransportPolicy = "merge" | "replace";
 export function applyModelPatch(base: Model<Api>, patch: ModelPatch, transport: ModelTransportPolicy): Model<Api> {
 	const result = { ...base };
 	if (patch.name !== undefined) result.name = patch.name;
-	if (patch.api !== undefined) result.api = patch.api;
+	if (patch.api !== undefined) {
+		if (patch.api !== base.api && patch.thinking === undefined) {
+			delete result.thinking;
+		}
+		result.api = patch.api;
+	}
 	if (patch.compatProvider !== undefined) result.compatProvider = patch.compatProvider;
 	if (patch.kind !== undefined) {
 		result.kind = patch.kind;

@@ -2360,7 +2360,6 @@ export class ModelRegistry {
 							...existingModel,
 							id: customModel.id,
 							provider: customModel.provider,
-							api: customModel.api,
 							baseUrl: customModel.baseUrl,
 						},
 						customModel,
@@ -2562,7 +2561,8 @@ export class ModelRegistry {
 						const spec = toModelSpec(model);
 						this.#setProviderTransportOverride(spec, providerOverride);
 						spec.compat = mergeCompat(spec.compat, providerOverride.compat);
-						if (providerOverride.compatProvider !== undefined) spec.compatProvider = providerOverride.compatProvider;
+						if (providerOverride.compatProvider !== undefined)
+							spec.compatProvider = providerOverride.compatProvider;
 						return buildModel(spec);
 					})
 				: models;

@@ -164,7 +164,8 @@ export function applyInferenceHeaders(headers: Record<string, string>, options: 
 			// The Codex transport sets codex-rs's session headers itself.
 			hostHeader = true;
 		}
-		if (!hostHeader && options.protocol !== "google") {
+		const isOfficialGoogle = options.protocol === "google" && (backend === "google" || backend === "google-vertex");
+		if (!hostHeader && !isOfficialGoogle) {
 			setHeaderIfAbsent(headers, GENERIC_SESSION_HEADER, options.parentSessionId ?? sessionId);
 		}
 		// e.g. Copilot's `/v1/messages` answers `msg_blocked` without `X-Client-Session-Id` (#20678).

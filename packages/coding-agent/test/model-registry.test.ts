@@ -2053,5 +2053,46 @@ describe("ModelRegistry", () => {
 				expect(discovery?.fetchedAt).toBeUndefined();
 			}
 		});
+
+		test("clears stale thinking when models or modelOverrides switch a discovered model to another api", async () => {
+			const { fetch } = routes({
+				"https://proxy.example/v1/models": listing("gemini-4-neon", "claude-opus-5-5"),
+			});
+			const registry = create(
+				{
+					cliproxyapi: {
+						...discoveryProvider("openai-models-list", "https://proxy.example/v1", "openai-completions"),
+						models: [
+							{
+								id: "gemini-4-neon",
+								api: "google-generative-ai",
+								baseUrl: "https://proxy.example/v1beta",
+								compatProvider: "auto",
+							},
+						],
+						modelOverrides: {
+							"claude-opus-5-5": {
+								api: "anthropic-messages",
+								compatProvider: "auto",
+							},
+						},
+					},
+				},
+				{ fetch },
+			);
+
+			await registry.refreshProvider("cliproxyapi", "online");
+
+			const gemini = registry.find("cliproxyapi", "gemini-4-neon");
+			expect(gemini?.api).toBe("google-generative-ai");
+			expect(gemini?.thinking).toMatchObject({
+				mode: "google-level",
+				efforts: ["low", "medium", "high", "xhigh"],
+			});
+
+			const claude = registry.find("cliproxyapi", "claude-opus-5-5");
+			expect(claude?.api).toBe("anthropic-messages");
+			expect(claude?.thinking?.mode).toBe("anthropic-adaptive");
+		});
 	});
 });
