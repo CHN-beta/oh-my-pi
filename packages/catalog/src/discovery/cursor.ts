@@ -1168,7 +1168,10 @@ function pickModelDisplayName(model: CursorModelDetailsValue, fallbackId: string
  * Without a reference, families whose native catalogs are multimodal
  * (anthropic, gemini, openai) fall back to id classification.
  */
-export function resolveCursorInput(id: string, referenceInput?: ("text" | "image" | "audio")[]): ("text" | "image" | "audio")[] {
+export function resolveCursorInput(
+	id: string,
+	referenceInput?: ("text" | "image" | "audio")[],
+): ("text" | "image" | "audio")[] {
 	if (referenceInput) {
 		return referenceInput;
 	}

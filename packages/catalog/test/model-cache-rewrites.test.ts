@@ -519,3 +519,28 @@ describe("model cache corruption self-heal", () => {
 		expect(readIds(Date.now(), ext)).toEqual(["discovered"]);
 	});
 });
+
+describe("audio input modality persistence", () => {
+	it("persists and reloads discovered models declaring audio input", async () => {
+		const audioSpec: ModelSpec<"openai-completions"> = {
+			...spec("gemini-4-neon"),
+			input: ["text", "image", "audio"],
+		};
+		const result = await resolveProviderModels(
+			{
+				providerId: P,
+				staticModels: [],
+				dynamicModelsAuthoritative: true,
+				fetchDynamicModels: async () => [audioSpec],
+				cacheDbPath: dbPath,
+			},
+			"online",
+		);
+		expect(result.models.map(m => m.id)).toEqual(["gemini-4-neon"]);
+		expect(result.models[0]?.input).toEqual(["text", "image", "audio"]);
+
+		const cached = read(Date.now(), P);
+		expect(cached?.models.map(m => m.id)).toEqual(["gemini-4-neon"]);
+		expect(cached?.models[0]?.input).toEqual(["text", "image", "audio"]);
+	});
+});

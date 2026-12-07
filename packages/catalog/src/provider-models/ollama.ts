@@ -167,7 +167,8 @@ export function ollamaCloudModelManagerOptions(
 						? capabilities.includes("vision")
 							? (["text", "image"] as Array<"text" | "image" | "audio">)
 							: (["text"] as Array<"text">)
-						: ((reference?.input as Array<"text" | "image" | "audio"> | undefined) ?? (["text"] as Array<"text">));
+						: ((reference?.input as Array<"text" | "image" | "audio"> | undefined) ??
+							(["text"] as Array<"text">));
 					const resolvedName = entry.name && entry.name !== id ? entry.name : (reference?.name ?? id);
 					return {
 						id,
