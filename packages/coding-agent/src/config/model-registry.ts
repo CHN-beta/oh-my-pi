@@ -2314,6 +2314,7 @@ export class ModelRegistry {
 		const spec = toModelSpec(model);
 		this.#setProviderTransportOverride(spec, providerOverride);
 		spec.compat = mergeCompat(spec.compat, providerOverride.compat);
+		if (providerOverride.compatProvider !== undefined) spec.compatProvider = providerOverride.compatProvider;
 		const built = buildModel(spec);
 		tagModel(model, kProviderOverrideBuild, { override: providerOverride, built, ruleRevision, validUntil });
 		return built;
@@ -2561,6 +2562,7 @@ export class ModelRegistry {
 						const spec = toModelSpec(model);
 						this.#setProviderTransportOverride(spec, providerOverride);
 						spec.compat = mergeCompat(spec.compat, providerOverride.compat);
+						if (providerOverride.compatProvider !== undefined) spec.compatProvider = providerOverride.compatProvider;
 						return buildModel(spec);
 					})
 				: models;
@@ -2692,7 +2694,7 @@ export class ModelRegistry {
 				providerConfig.provider,
 				this.#normalizeDiscoverableModels(
 					providerConfig,
-					this.#applyProviderCompat(providerConfig.compat, restoredCacheModels),
+					this.#applyProviderCompat(providerConfig.compat, providerConfig.compatProvider, restoredCacheModels),
 				),
 			);
 			cachedModels.push(...models);
@@ -2713,11 +2715,22 @@ export class ModelRegistry {
 		return cachedModels;
 	}
 
-	#applyProviderCompat(compat: ModelSpec<Api>["compat"] | undefined, models: Model<Api>[]): Model<Api>[] {
-		if (!compat) return models;
-		return models.map(model =>
-			buildModel({ ...model, compat: mergeCompat(model.compatConfig, compat) } as ModelSpec<Api>),
-		);
+	#applyProviderCompat(
+		compat: ModelSpec<Api>["compat"] | undefined,
+		compatProvider: string | undefined,
+		models: Model<Api>[],
+	): Model<Api>[] {
+		if (!compat && compatProvider === undefined && models.every(model => model.compatProvider === undefined)) {
+			return models;
+		}
+		return models.map(model => {
+			if (!compat && model.compatProvider === compatProvider) return model;
+			return buildModel({
+				...model,
+				compatProvider,
+				compat: compat ? mergeCompat(model.compatConfig, compat) : model.compatConfig,
+			} as ModelSpec<Api>);
+		});
 	}
 
 	#normalizeDiscoverableModels(providerConfig: DiscoveryProviderConfig, models: Model<Api>[]): Model<Api>[] {
@@ -2928,6 +2941,7 @@ export class ModelRegistry {
 				providerConfig.apiKey ||
 				providerConfig.authHeader !== undefined ||
 				providerConfig.compat ||
+				providerConfig.compatProvider !== undefined ||
 				providerConfig.disableStrictTools ||
 				providerConfig.guardrailIdentifier ||
 				providerConfig.requestMetadata ||
@@ -2948,6 +2962,7 @@ export class ModelRegistry {
 					apiKey: providerConfig.apiKey,
 					authHeader: providerConfig.authHeader,
 					compat: mergeCompat(providerConfig.compat, disableStrictCompat),
+					compatProvider: providerConfig.compatProvider,
 					remoteCompaction: providerConfig.remoteCompaction,
 					transport: providerConfig.transport,
 					guardrailIdentifier: providerConfig.guardrailIdentifier,
@@ -2973,6 +2988,7 @@ export class ModelRegistry {
 					baseUrl: providerConfig.baseUrl,
 					headers: providerConfig.headers,
 					compat: mergeCompat(providerConfig.compat, disableStrictCompat),
+					compatProvider: providerConfig.compatProvider,
 					remoteCompaction: providerConfig.remoteCompaction,
 					discovery: providerConfig.discovery,
 					optional: false,
@@ -3552,7 +3568,7 @@ export class ModelRegistry {
 				providerId,
 				this.#normalizeDiscoverableModels(
 					providerConfig,
-					this.#applyProviderCompat(providerConfig.compat, result.models),
+					this.#applyProviderCompat(providerConfig.compat, providerConfig.compatProvider, result.models),
 				),
 			),
 			replaceRuntimeModels: result.source === "provider",
@@ -4523,6 +4539,7 @@ export class ModelRegistry {
 					(providerConfig.auth as ProviderAuthMode | undefined) ?? undefined,
 					providerConfig.remoteCompaction,
 					modelDef as CustomModelDefinitionLike,
+					providerConfig.compatProvider,
 				);
 				if (!model) continue;
 				models.push(model);

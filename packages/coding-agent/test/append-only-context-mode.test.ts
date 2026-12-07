@@ -37,3 +37,12 @@ test.each([
 ])("infers append-only from the endpoint %s", (baseUrl, enabled) => {
 	expect(shouldEnableAppendOnlyContext("auto", { ...proxy, baseUrl })).toBe(enabled);
 });
+
+test("infers append-only from compatProvider including auto mapping", () => {
+	expect(shouldEnableAppendOnlyContext("auto", { ...proxy, id: "gemini-4-argon", compatProvider: "auto" })).toBe(true);
+	expect(shouldEnableAppendOnlyContext("auto", { ...proxy, id: "deepseek-reasoner", compatProvider: "auto" })).toBe(true);
+	expect(shouldEnableAppendOnlyContext("auto", { ...proxy, id: "gpt-5.4", compatProvider: "auto" })).toBe(false);
+	expect(shouldEnableAppendOnlyContext("auto", { ...proxy, id: "claude-opus-4-6", compatProvider: "auto" })).toBe(false);
+	expect(shouldEnableAppendOnlyContext("auto", { ...proxy, compatProvider: "google" })).toBe(true);
+	expect(shouldEnableAppendOnlyContext("auto", { ...proxy, id: "gemini-4-argon", compatProvider: "none" })).toBe(false);
+});

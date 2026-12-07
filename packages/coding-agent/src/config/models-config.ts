@@ -35,6 +35,7 @@ export interface ProviderValidationConfig {
 	oauthConfigured?: boolean;
 	discovery?: ProviderDiscovery;
 	compat?: ModelSpec<Api>["compat"];
+	compatProvider?: string;
 	remoteCompaction?: unknown;
 	disableStrictTools?: boolean;
 	guardrailIdentifier?: string;
@@ -134,6 +135,7 @@ export function validateProviderConfiguration(
 				!config.baseUrl &&
 				!config.headers &&
 				!config.compat &&
+				config.compatProvider === undefined &&
 				!config.apiKey &&
 				config.auth !== "none" &&
 				!config.disableStrictTools &&
@@ -144,7 +146,7 @@ export function validateProviderConfiguration(
 				!config.discovery
 			) {
 				throw new Error(
-					`Provider ${providerName}: must specify "baseUrl", "headers", "apiKey", "auth: none", "compat", "disableStrictTools", "guardrailIdentifier", "requestMetadata", "remoteCompaction", "modelOverrides", "discovery", or "models"`,
+					`Provider ${providerName}: must specify "baseUrl", "headers", "apiKey", "auth: none", "compat", "compatProvider", "disableStrictTools", "guardrailIdentifier", "requestMetadata", "remoteCompaction", "modelOverrides", "discovery", or "models"`,
 				);
 			}
 		}

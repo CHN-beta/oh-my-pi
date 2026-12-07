@@ -26,7 +26,7 @@ export function resolveCatalogPolicy(
 	model: CatalogPolicyInputs,
 	route?: ResolveRoute,
 ): Readonly<Record<string, unknown>> {
-	const key = `${model.provider}\u0000${model.providerType ?? ""}\u0000${model.api}\u0000${model.id}\u0000${model.requestModelId ?? ""}\u0000${model.reasoning ? 1 : 0}\u0000${route?.upstream ?? ""}`;
+	const key = `${model.provider}\u0000${model.providerType ?? ""}\u0000${model.compatProvider ?? ""}\u0000${model.api}\u0000${model.id}\u0000${model.requestModelId ?? ""}\u0000${model.reasoning ? 1 : 0}\u0000${route?.upstream ?? ""}`;
 	const cached = catalogPolicyCache.get(key);
 	if (cached !== undefined) return cached;
 	const policy = Object.freeze({ ...resolveCatalogAxes(withoutUnverifiedThinking(model), route) });

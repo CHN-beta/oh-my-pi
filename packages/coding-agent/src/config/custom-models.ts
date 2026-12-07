@@ -1,6 +1,8 @@
 import type { Api, Model, ModelSpec, RemoteCompactionConfig } from "@oh-my-pi/pi-ai/types";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
 import { getVariantAliasSources, resolveVariantSelector } from "@oh-my-pi/pi-catalog/compat/collapse";
+import { resolveCompatProvider } from "@oh-my-pi/pi-catalog/compat/resolve";
+import { classifyModel } from "@oh-my-pi/pi-catalog/compat/taxonomy";
 import {
 	getBundledModelReferenceIndex,
 	inheritReferenceThinking,
@@ -74,6 +76,7 @@ export function buildCustomModelOverlay(
 	providerAuth: ProviderAuthMode | undefined,
 	providerRemoteCompaction: RemoteCompactionConfig<Api> | undefined,
 	modelDef: CustomModelDefinitionLike,
+	providerCompatProvider?: string,
 ): CustomModelOverlay | undefined {
 	const api = modelDef.api ?? providerApi;
 	if (!api) return undefined;
@@ -81,6 +84,7 @@ export function buildCustomModelOverlay(
 		id: modelDef.id,
 		provider: providerName,
 		api,
+		compatProvider: modelDef.compatProvider ?? providerCompatProvider,
 		baseUrl: modelDef.baseUrl ?? providerBaseUrl,
 		name: modelDef.name,
 		kind: modelDef.kind ?? runnerApiKind(api),
@@ -112,8 +116,11 @@ export function buildCustomModelOverlay(
 }
 
 export function finalizeCustomModel(resolvedModel: CustomModelOverlay, options: CustomModelBuildOptions): Model<Api> {
+	const preferredReferenceProvider = resolvedModel.compatProvider
+		? resolveCompatProvider(resolvedModel, classifyModel(resolvedModel.provider, resolvedModel.id))
+		: undefined;
 	const reference = options.useDefaults
-		? resolveModelReference(resolvedModel.id, getBundledModelReferenceIndex())
+		? resolveModelReference(resolvedModel.id, getBundledModelReferenceIndex(), preferredReferenceProvider)
 		: undefined;
 	const cost =
 		resolvedModel.cost ??
@@ -127,6 +134,7 @@ export function finalizeCustomModel(resolvedModel: CustomModelOverlay, options: 
 		api: resolvedModel.api,
 		kindConfig: resolvedModel.kind,
 		provider: resolvedModel.provider,
+		compatProvider: resolvedModel.compatProvider,
 		baseUrl: resolvedModel.baseUrl,
 		reasoning: resolvedModel.reasoning ?? reference?.reasoning,
 		thinking: inheritReferenceThinking(resolvedModel.thinking, reference, resolvedModel.provider),

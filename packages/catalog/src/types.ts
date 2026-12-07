@@ -1724,6 +1724,14 @@ export interface Model<TApi extends Api = Api> {
 	 * providers retain their transport backend's policy.
 	 */
 	providerType?: string;
+	/**
+	 * Policy-only compatibility provider alias (`"auto"` resolves from
+	 * `identity.class`, `"none"`/`""` disables inheritance, or a built-in
+	 * provider id). Inherits wire dialect, thinking ladder, and safe model
+	 * limits without altering auth, headers, pricing, hosted tools, or endpoint
+	 * identity.
+	 */
+	compatProvider?: string;
 	baseUrl: string;
 	reasoning: boolean;
 	/**
@@ -2006,5 +2014,5 @@ export interface ModelSpec<TApi extends Api = Api> extends Omit<
  */
 export type CatalogPolicyInputs = Pick<
 	ModelSpec<Api>,
-	"provider" | "providerType" | "api" | "id" | "reasoning" | "requestModelId" | "thinking"
+	"provider" | "providerType" | "compatProvider" | "api" | "id" | "reasoning" | "requestModelId" | "thinking"
 >;

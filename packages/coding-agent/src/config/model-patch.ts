@@ -21,6 +21,7 @@ export interface ProviderOverride {
 	apiKey?: string;
 	authHeader?: boolean;
 	compat?: ModelSpec<Api>["compat"];
+	compatProvider?: string;
 	remoteCompaction?: RemoteCompactionConfig<Api>;
 	transport?: Model<Api>["transport"];
 	guardrailIdentifier?: Model<Api>["guardrailIdentifier"];
@@ -90,7 +91,7 @@ export function mergeDiscoveredModel<TApi extends Api>(
 	existing: Model<TApi> | undefined,
 	providerOverride?: Pick<
 		ProviderOverride,
-		"baseUrl" | "baseUrlApis" | "headers" | "transport" | "authHeader" | "apiKey"
+		"baseUrl" | "baseUrlApis" | "headers" | "transport" | "authHeader" | "apiKey" | "compatProvider"
 	> &
 		Pick<ModelSpec<TApi>, "compat" | "remoteCompaction">,
 ): Model<TApi> {
@@ -114,6 +115,7 @@ export function mergeDiscoveredModel<TApi extends Api>(
 	if (supportsTools !== undefined) spec.supportsTools = supportsTools;
 	type Compat = ModelSpec<TApi>["compat"];
 	spec.compat = mergeCompat<Compat, Compat>(spec.compat, providerOverride?.compat);
+	if (providerOverride?.compatProvider !== undefined) spec.compatProvider = providerOverride.compatProvider;
 	const merged = buildModel(spec);
 	return Bun.deepEquals(merged, model) ? model : merged;
 }
@@ -229,6 +231,7 @@ export function mergeProviderRemoteCompactionConfig<TApi extends Api>(
 export interface ModelPatch {
 	name?: string;
 	api?: Api;
+	compatProvider?: string;
 	kind?: ModelKind;
 	reasoning?: boolean;
 	thinking?: ThinkingConfig;
@@ -270,6 +273,7 @@ export function applyModelPatch(base: Model<Api>, patch: ModelPatch, transport: 
 	const result = { ...base };
 	if (patch.name !== undefined) result.name = patch.name;
 	if (patch.api !== undefined) result.api = patch.api;
+	if (patch.compatProvider !== undefined) result.compatProvider = patch.compatProvider;
 	if (patch.kind !== undefined) {
 		result.kind = patch.kind;
 		result.kindConfig = patch.kind;

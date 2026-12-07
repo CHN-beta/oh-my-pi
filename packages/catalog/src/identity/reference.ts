@@ -14,6 +14,7 @@ import { getBracketStrippedModelIdCandidates, getModelLikeIdSegments, getScopedI
 export interface ModelReferenceIndex {
 	exact: Map<string, Model<Api>>;
 	suffixAlias: Map<string, Model<Api>>;
+	byProvider?: Map<string, { exact: Map<string, Model<Api>>; suffixAlias: Map<string, Model<Api>> }>;
 }
 
 const REFERENCE_MARKER_SUFFIXES = (() => {
@@ -76,6 +77,7 @@ function normalizeReferenceKey(value: string): string {
  */
 export function buildModelReferenceIndex(models: Iterable<Model<Api>>): ModelReferenceIndex {
 	const exact = new Map<string, Model<Api>>();
+	const byProviderExact = new Map<string, Map<string, Model<Api>>>();
 	for (const candidate of models) {
 		if (isZeroCostXaiOAuthReference(candidate)) {
 			continue;
@@ -84,8 +86,20 @@ export function buildModelReferenceIndex(models: Iterable<Model<Api>>): ModelRef
 		if (shouldReplaceReference(exact.get(key), candidate, true)) {
 			exact.set(key, candidate);
 		}
+		let providerMap = byProviderExact.get(candidate.provider);
+		if (!providerMap) {
+			providerMap = new Map<string, Model<Api>>();
+			byProviderExact.set(candidate.provider, providerMap);
+		}
+		if (shouldReplaceReference(providerMap.get(key), candidate, true)) {
+			providerMap.set(key, candidate);
+		}
 	}
-	return { exact, suffixAlias: buildSuffixAliasMap(exact) };
+	const byProvider = new Map<string, { exact: Map<string, Model<Api>>; suffixAlias: Map<string, Model<Api>> }>();
+	for (const [provider, providerExact] of byProviderExact) {
+		byProvider.set(provider, { exact: providerExact, suffixAlias: buildSuffixAliasMap(providerExact) });
+	}
+	return { exact, suffixAlias: buildSuffixAliasMap(exact), byProvider };
 }
 
 function buildSuffixAliasMap(exactReferences: ReadonlyMap<string, Model<Api>>): Map<string, Model<Api>> {
@@ -189,11 +203,26 @@ export function inheritReferenceThinking(
 }
 
 /** Resolve a (possibly proxied/affixed) model id to its bundled upstream reference. */
-export function resolveModelReference(modelId: string, index: ModelReferenceIndex): Model<Api> | undefined {
+export function resolveModelReference(
+	modelId: string,
+	index: ModelReferenceIndex,
+	preferredProvider?: string,
+): Model<Api> | undefined {
 	// Portkey/gateway wire ids (`@provider/model`) are opaque; fuzzy matching would
 	// map them to unrelated bundled entries (e.g. `@modal/GLM-5-2-FP8` → devin/glm-5-2).
 	if (modelId.startsWith("@")) return undefined;
-	for (const candidate of getReferenceCandidateIds(modelId)) {
+	const candidates = getReferenceCandidateIds(modelId);
+	if (preferredProvider) {
+		const providerBucket = index.byProvider?.get(preferredProvider);
+		if (providerBucket) {
+			for (const candidate of candidates) {
+				const key = normalizeReferenceKey(candidate);
+				const reference = providerBucket.exact.get(key) ?? providerBucket.suffixAlias.get(key);
+				if (reference) return reference;
+			}
+		}
+	}
+	for (const candidate of candidates) {
 		const key = normalizeReferenceKey(candidate);
 		const reference = index.exact.get(key) ?? index.suffixAlias.get(key);
 		if (reference) return reference;

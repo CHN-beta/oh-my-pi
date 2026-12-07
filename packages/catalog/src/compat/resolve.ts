@@ -361,12 +361,17 @@ interface OpenAIDetection {
 	isLocalOpenAICompatBackend: boolean;
 	isLocalServingBackend: boolean;
 	isOpenRouter: boolean;
+	isCompatOpenAI: boolean;
+	isCompatXai: boolean;
+	isCompatDeepseekDirect: boolean;
+	isCompatMoonshot: boolean;
 }
 
 function detectOpenAI(
 	spec: ModelSpec<"openai-completions" | "openrouter">,
 	facts: IdentityFacts,
 	reasoningCapable: boolean,
+	compatProvider?: string,
 ): OpenAIDetection {
 	const provider = spec.provider;
 	const backendProvider = spec.providerType ?? provider;
@@ -376,6 +381,10 @@ function detectOpenAI(
 	const isMoonshotNative = endpoint.hosts.model.moonshotNative;
 	const isXiaomiHost = endpoint.hosts.model.xiaomi;
 	const isDirectDeepseekApi = endpoint.hosts.model.deepseekDirect;
+	const isCompatOpenAI = compatProvider === "openai";
+	const isCompatXai = compatProvider === "xai";
+	const isCompatDeepseekDirect = compatProvider === "deepseek";
+	const isCompatMoonshot = compatProvider === "moonshot";
 	const isDeepseekFamily = endpoint.hosts.model.deepseekFamily || facts.is("deepseek");
 	const isDeepseekReasoning = isDeepseekFamily && reasoningCapable;
 	const isLocalOpenAICompatBackend =
@@ -391,13 +400,17 @@ function detectOpenAI(
 		isOpenCodeProvider: provider === "opencode-go" || provider === "opencode-zen",
 		isDirectDeepseekApi,
 		isDeepseekReasoning,
-		isDirectDeepseekReasoning: isDirectDeepseekApi && isDeepseekReasoning,
+		isDirectDeepseekReasoning: (isDirectDeepseekApi || isCompatDeepseekDirect) && isDeepseekReasoning,
 		isVenice: endpoint.hosts.model.venice,
-		requiresEnabledThinking: isMoonshotNative && facts.is("kimi") && facts.family("k2.7-code"),
+		requiresEnabledThinking: (isMoonshotNative || isCompatMoonshot) && facts.is("kimi") && facts.family("k2.7-code"),
 		isXiaomiMimo: isXiaomiHost && facts.is("mimo"),
 		isLocalOpenAICompatBackend,
 		isLocalServingBackend: isLocalOpenAICompatBackend || endpoint.loopback,
 		isOpenRouter: endpoint.hosts.model.openrouter,
+		isCompatOpenAI,
+		isCompatXai,
+		isCompatDeepseekDirect,
+		isCompatMoonshot,
 	};
 }
 
@@ -481,6 +494,9 @@ function detectOpenAICompat(
 			isDeepseekFamily ||
 			isMistral ||
 			isGrok ||
+			d.isCompatOpenAI ||
+			d.isCompatXai ||
+			d.isCompatDeepseekDirect ||
 			d.isZai ||
 			d.isZhipu ||
 			provider === "github-copilot" ||
@@ -531,13 +547,13 @@ function detectOpenAICompat(
 
 	return {
 		supportsStore: !isNonStandard,
-		supportsDeveloperRole: isOpenAIHost || isAzureHost,
+		supportsDeveloperRole: isOpenAIHost || isAzureHost || d.isCompatOpenAI,
 		supportsMultipleSystemMessages: supportsMultipleSystemMessagesDefault,
 		supportsReasoningEffort: !isGrok && !d.isXiaomiMimo && (!(d.isZai || d.isZhipu) || supportsZaiReasoningEffort),
 		trustExplicitThinkingOnly: undefined,
 		supportsReasoningParams: true,
 		supportsSamplingParams: true,
-		supportsPenaltyAndStopParams: !(isGrok && reasoningCapable),
+		supportsPenaltyAndStopParams: !((isGrok || d.isCompatXai) && reasoningCapable),
 		reasoningEffortMap: {},
 		supportsUsageInStreaming: !isCerebrasHost,
 		alwaysSendMaxTokens: facts.is("kimi"),
@@ -593,7 +609,9 @@ function detectOpenAICompat(
 			endpoint.hosts.url.cerebras ||
 			endpoint.hosts.url.together ||
 			endpoint.hosts.url.openrouter ||
-			endpoint.hosts.url.deepseekFamily,
+			endpoint.hosts.url.deepseekFamily ||
+			d.isCompatOpenAI ||
+			d.isCompatDeepseekDirect,
 		extraBody: undefined,
 		toolStrictMode: isCerebrasHost ? "all_strict" : "mixed",
 		toolSchemaFlavor:
@@ -613,14 +631,14 @@ function detectOpenAICompat(
 		streamMarkupHealingPattern: detectStreamMarkupHealing(spec.provider, facts, endpoint),
 		reasoningDeltasMayBeCumulative: false,
 		emptyLengthFinishIsContextError: false,
-		usesOpenAIToolCallIdLimit: false,
+		usesOpenAIToolCallIdLimit: d.isCompatOpenAI,
 		promptCacheSessionHeader: detectPromptCacheSessionHeader(endpoint),
 		dropThinkingWhenReasoningEffort: false,
 		nativeKimiK3Reasoning: false,
 		zaiReasoningEffortDialect: false,
 		clampOutputToModelMax: d.isLocalOpenAICompatBackend,
 		stripImageInput: false,
-		rejectRootObjectUnion: false,
+		rejectRootObjectUnion: d.isCompatXai,
 		retryWithoutStrictOnGrammarError: false,
 		supportsPromptCacheKey: false,
 	};
@@ -666,7 +684,7 @@ function fixupOpenAICompat(
 ): void {
 	const deepseekThinking = compat.extraBody?.thinking;
 	if (
-		d.isDirectDeepseekReasoning &&
+		(d.isDirectDeepseekReasoning || d.isCompatDeepseekDirect) &&
 		typeof deepseekThinking === "object" &&
 		deepseekThinking !== null &&
 		"type" in deepseekThinking &&
@@ -719,9 +737,10 @@ function resolveOpenAICompletionsPolicy(
 	spec: ModelSpec<"openai-completions" | "openrouter">,
 	facts: IdentityFacts,
 	axes: ResolvedAxes,
+	compatProvider?: string,
 ): ResolvedOpenAICompat {
 	const reasoningCapable = compatReasoning(spec, axes);
-	const d = detectOpenAI(spec, facts, reasoningCapable);
+	const d = detectOpenAI(spec, facts, reasoningCapable, compatProvider);
 	const compat = detectOpenAICompat(spec, d, reasoningCapable);
 	applyWireAxes(compat, axes.wire, "openai-completions");
 	applyCompatOverrides(compat, spec.compat);
@@ -1199,8 +1218,13 @@ function resolveThinkingPolicy<TApi extends Api>(
 	facts: IdentityFacts,
 	axes: ResolvedAxes,
 	compat: CompatOf<TApi>,
+	fromCompatAlias = false,
 ): ThinkingConfig | undefined {
-	const rule = readRuleThinking(axes);
+	const rawRule = readRuleThinking(axes);
+	const rule =
+		fromCompatAlias && spec.api === "openai-completions" && rawRule.mode !== undefined && rawRule.mode !== "effort"
+			? { ...rawRule, mode: undefined }
+			: rawRule;
 	const explicitThinking =
 		spec.thinking !== undefined && Array.isArray(spec.thinking.efforts) && spec.thinking.efforts.length > 0
 			? spec.thinking
@@ -1358,6 +1382,79 @@ function fillExplicitThinking<TApi extends Api>(
 // Entry
 // ---------------------------------------------------------------------------
 
+const AUTO_COMPAT_PROVIDER_BY_CLASS: Partial<Record<ModelIdentity["class"], string>> = {
+	gemini: "google",
+	openai: "openai",
+	anthropic: "anthropic",
+	deepseek: "deepseek",
+	xai: "xai",
+	kimi: "moonshot",
+	glm: "zai",
+	minimax: "minimax",
+};
+
+const COMPAT_ALIAS_STRIPPED_WIRE_AXES: Record<string, true> = {
+	promptCacheSessionHeader: true,
+	sessionHeader: true,
+	additiveSessionHeader: true,
+	firstPartyProvider: true,
+	officialEndpoint: true,
+	signingEndpoint: true,
+	honorsClaudeCodeBetaKillSwitch: true,
+	openaiPlatformHeader: true,
+	routingSessionLock: true,
+	responsesSafetyIdentifier: true,
+	responsesServiceTier: true,
+	storeResponses: true,
+};
+
+const COMPAT_ALIAS_SAFE_CATALOG_AXES: Record<string, true> = {
+	maxTokensCeiling: true,
+	inputModalities: true,
+	imageCountBudget: true,
+};
+
+/**
+ * Resolves the policy-only compatibility provider alias for a model spec.
+ * `"none"` / `""` disables inheritance; `"auto"` maps deterministically from
+ * `identity.class`; any other non-empty string is returned verbatim.
+ */
+export function resolveCompatProvider(
+	spec: Pick<CatalogPolicyInputs, "compatProvider">,
+	identity: Pick<ModelIdentity, "class">,
+): string | undefined {
+	const raw = spec.compatProvider?.trim();
+	if (!raw || raw.toLowerCase() === "none") return undefined;
+	if (raw.toLowerCase() === "auto") {
+		return AUTO_COMPAT_PROVIDER_BY_CLASS[identity.class];
+	}
+	return raw;
+}
+
+function filterCompatAliasCatalog(catalog: Record<string, unknown>): Record<string, unknown> {
+	const filtered: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(catalog)) {
+		if (COMPAT_ALIAS_SAFE_CATALOG_AXES[key] === true) {
+			filtered[key] = value;
+		}
+	}
+	return filtered;
+}
+
+function filterCompatAliasAxes(axes: ResolvedAxes, baseCatalog: Record<string, unknown>): ResolvedAxes {
+	const wire: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(axes.wire)) {
+		if (COMPAT_ALIAS_STRIPPED_WIRE_AXES[key] !== true) {
+			wire[key] = value;
+		}
+	}
+	return {
+		...axes,
+		wire,
+		catalog: { ...baseCatalog, ...filterCompatAliasCatalog(axes.catalog) },
+	};
+}
+
 function buildResolveTarget(
 	spec: CatalogPolicyInputs,
 	identity: ModelIdentity,
@@ -1392,17 +1489,30 @@ export function resolveDiscoveryApi(spec: ModelSpec<Api>, providerType: string):
  * policies, which dominate its cost on catalog-wide scans.
  */
 export function resolveCatalogAxes(spec: CatalogPolicyInputs, route?: ResolveRoute): Record<string, unknown> {
-	const target = buildResolveTarget(spec, resolveIdentity(spec));
-	target.upstream = route?.upstream;
-	return resolveCascadeCatalog(target);
+	const identity = resolveIdentity(spec);
+	const baseProvider = spec.providerType ?? spec.provider;
+	const compatProvider = resolveCompatProvider(spec, identity);
+	const fromCompatAlias = compatProvider !== undefined && compatProvider !== baseProvider;
+	const baseTarget = buildResolveTarget(spec, identity, baseProvider);
+	baseTarget.upstream = route?.upstream;
+	const baseCatalog = resolveCascadeCatalog(baseTarget);
+	if (!fromCompatAlias) return baseCatalog;
+	const aliasTarget = buildResolveTarget(spec, identity, compatProvider);
+	aliasTarget.upstream = route?.upstream;
+	const aliasCatalog = resolveCascadeCatalog(aliasTarget);
+	return { ...baseCatalog, ...filterCompatAliasCatalog(aliasCatalog) };
 }
 
 /** One catalog assignment for a built model; skip identity and rule resolution for ineligible providers. */
 export function resolveCatalogAxis(model: CatalogPolicyInputs, axis: string): unknown {
-	const provider = model.providerType ?? model.provider;
+	const baseProvider = model.providerType ?? model.provider;
+	const identity = resolveIdentity(model);
+	const compatProvider = resolveCompatProvider(model, identity);
+	const fromCompatAlias = compatProvider !== undefined && compatProvider !== baseProvider;
+	const provider = fromCompatAlias && COMPAT_ALIAS_SAFE_CATALOG_AXES[axis] === true ? compatProvider : baseProvider;
 	const providers = catalogAxisProviders(axis);
 	if (providers && !providers.has(provider)) return undefined;
-	const target = buildResolveTarget(model, resolveIdentity(model), provider);
+	const target = buildResolveTarget(model, identity, provider);
 	// A built row's provisional thinking ladder is not evidence of reasoning capability.
 	if (model.thinking?.unverified) target.reasoning = false;
 	return resolveCascadeCatalogAxis(target, axis);
@@ -1420,16 +1530,27 @@ export function resolveModelPolicy(input: ModelSpec<Api>, route?: ResolveRoute):
 	const spec = input.thinking?.unverified ? { ...input, reasoning: undefined, thinking: undefined } : input;
 	const identity = resolveIdentity(spec);
 	const facts = new IdentityFacts(identity);
-	const target = buildResolveTarget(spec, identity);
+	const baseProvider = spec.providerType ?? spec.provider;
+	const compatProvider = resolveCompatProvider(spec, identity);
+	const fromCompatAlias = compatProvider !== undefined && compatProvider !== baseProvider;
+	const target = buildResolveTarget(spec, identity, fromCompatAlias ? compatProvider : baseProvider);
 	target.upstream = route?.upstream;
-	const axes = resolveCascade(target);
+	const rawAxes = resolveCascade(target);
+	let axes: ResolvedAxes;
+	if (fromCompatAlias) {
+		const baseTarget = buildResolveTarget(spec, identity, baseProvider);
+		baseTarget.upstream = route?.upstream;
+		axes = filterCompatAliasAxes(rawAxes, resolveCascadeCatalog(baseTarget));
+	} else {
+		axes = rawAxes;
+	}
 	let compat: CompatOf<Api>;
 	if (specUsesApi(spec, "openrouter")) {
-		const chat = resolveOpenAICompletionsPolicy(spec, facts, axes);
+		const chat = resolveOpenAICompletionsPolicy(spec, facts, axes, fromCompatAlias ? compatProvider : undefined);
 		const responses = resolveOpenAIResponsesPolicy(spec, facts, axes, "openrouter");
 		compat = { ...chat, ...pickResponsesOnly(responses) };
 	} else if (specUsesApi(spec, "openai-completions")) {
-		compat = resolveOpenAICompletionsPolicy(spec, facts, axes);
+		compat = resolveOpenAICompletionsPolicy(spec, facts, axes, fromCompatAlias ? compatProvider : undefined);
 	} else if (
 		specUsesApi(spec, "openai-responses") ||
 		specUsesApi(spec, "azure-openai-responses") ||
@@ -1452,7 +1573,7 @@ export function resolveModelPolicy(input: ModelSpec<Api>, route?: ResolveRoute):
 	return {
 		identity,
 		compat,
-		thinking: resolveThinkingPolicy(spec, facts, axes, compat),
+		thinking: resolveThinkingPolicy(spec, facts, axes, compat, fromCompatAlias),
 		catalog: axes.catalog,
 		request: resolveRequestPolicy(axes),
 	};
@@ -1468,5 +1589,8 @@ export function resolveModelPolicy(input: ModelSpec<Api>, route?: ResolveRoute):
  * ever overriding reviewed knowledge.
  */
 export function hasModelScopedEffortLadder<TApi extends Api>(spec: ModelSpec<TApi>): boolean {
-	return hasModelScopedEffortsRule(buildResolveTarget(spec, resolveIdentity(spec)));
+	const identity = resolveIdentity(spec);
+	const baseProvider = spec.providerType ?? spec.provider;
+	const compatProvider = resolveCompatProvider(spec, identity);
+	return hasModelScopedEffortsRule(buildResolveTarget(spec, identity, compatProvider ?? baseProvider));
 }

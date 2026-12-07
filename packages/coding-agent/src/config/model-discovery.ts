@@ -9,7 +9,8 @@ import { type ApiKey, withAuth } from "@oh-my-pi/pi-ai/auth-retry";
 import { getAppleFoundationModelsAvailability } from "@oh-my-pi/pi-ai/providers/apple-foundation-models";
 import type { Api, FetchImpl, Model, RemoteCompactionConfig } from "@oh-my-pi/pi-ai/types";
 import { buildDiscoveredModel, buildModel } from "@oh-my-pi/pi-catalog/build";
-import { AmbiguousIdentityError } from "@oh-my-pi/pi-catalog/compat/taxonomy";
+import { resolveCompatProvider } from "@oh-my-pi/pi-catalog/compat/resolve";
+import { AmbiguousIdentityError, classifyModel } from "@oh-my-pi/pi-catalog/compat/taxonomy";
 import {
 	getBundledModelReferenceIndex,
 	inheritReferenceThinking,
@@ -198,6 +199,7 @@ export interface DiscoveryProviderConfig {
 	baseUrl?: string;
 	headers?: Record<string, string>;
 	compat?: ModelSpec<Api>["compat"];
+	compatProvider?: string;
 	remoteCompaction?: RemoteCompactionConfig<Api>;
 	discovery: ProviderDiscovery;
 	optional?: boolean;
@@ -1269,7 +1271,18 @@ export async function discoverOpenAIModelsList(
 		// reasoning support — flows through when the provider is silent. Local
 		// runtime state and provider-reported values still win; proxy-specific
 		// headers/baseUrl/cost stay local.
-		const reference = resolveModelReference(id, references) as ModelSpec<Api> | undefined;
+		let preferredReferenceProvider: string | undefined;
+		if (providerConfig.compatProvider) {
+			const identity = skipAmbiguousModel(providerConfig.provider, id, () =>
+				classifyModel(providerConfig.provider, id),
+			);
+			if (!identity) continue;
+			preferredReferenceProvider = resolveCompatProvider(
+				{ compatProvider: providerConfig.compatProvider },
+				identity,
+			);
+		}
+		const reference = resolveModelReference(id, references, preferredReferenceProvider) as ModelSpec<Api> | undefined;
 		const referenceCompat = reference?.compat as OpenAICompat | undefined;
 		// codex-lb and similar registries nest the route's identity beside its
 		// reasoning ladder: `display_name`, `context_window`, `input_modalities`.
@@ -1359,9 +1372,9 @@ export async function discoverOpenAIModelsList(
 			),
 			headers: baseHeaders,
 			...(serviceTiers !== undefined ? { serviceTiers } : {}),
+			...(providerConfig.compatProvider !== undefined ? { compatProvider: providerConfig.compatProvider } : {}),
 			compat: {
 				supportsStore: false,
-				supportsDeveloperRole: false,
 				...(referenceCompat?.supportsReasoningEffort !== undefined
 					? { supportsReasoningEffort: referenceCompat.supportsReasoningEffort }
 					: {}),
@@ -1535,7 +1548,18 @@ export async function discoverProxyModels(
 				: providerConfig.api;
 		if (!api) continue;
 		const isAnthropic = api === "anthropic-messages";
-		const reference = resolveModelReference(id, getBundledModelReferenceIndex());
+		let preferredReferenceProvider: string | undefined;
+		if (providerConfig.compatProvider) {
+			const identity = skipAmbiguousModel(providerConfig.provider, id, () =>
+				classifyModel(providerConfig.provider, id),
+			);
+			if (!identity) continue;
+			preferredReferenceProvider = resolveCompatProvider(
+				{ compatProvider: providerConfig.compatProvider },
+				identity,
+			);
+		}
+		const reference = resolveModelReference(id, getBundledModelReferenceIndex(), preferredReferenceProvider);
 		const referenceEffortSupport =
 			reference?.compat && "supportsReasoningEffort" in reference.compat
 				? reference.compat.supportsReasoningEffort
@@ -1586,6 +1610,7 @@ export async function discoverProxyModels(
 				contextWindow,
 			),
 			headers: baseHeaders,
+			...(providerConfig.compatProvider !== undefined ? { compatProvider: providerConfig.compatProvider } : {}),
 			// OpenAI-compat fields are no-ops on anthropic models; the
 			// Anthropic SDK ignores them. Provider-level disableStrictTools
 			// flows in via #applyProviderCompat for the third-party-Anthropic
@@ -1595,7 +1620,6 @@ export async function discoverProxyModels(
 				? undefined
 				: {
 						supportsStore: false,
-						supportsDeveloperRole: false,
 						...(referenceEffortSupport !== undefined ? { supportsReasoningEffort: referenceEffortSupport } : {}),
 					},
 		} as ModelSpec<Api>;
