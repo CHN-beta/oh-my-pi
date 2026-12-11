@@ -513,7 +513,9 @@ async function installWebKitForOpen(
 		if (signal?.aborted) throw error;
 		const cause = error instanceof Error ? error.message : String(error);
 		if (explicit)
-			throw new ToolError(`app: "webkit" requires omp's WebKit engine, which could not be downloaded: ${cause}`);
+			throw new ToolError(
+				`app: "webkit" requires the built-in WebKit engine, which could not be downloaded: ${cause}`,
+			);
 		return `its engine could not be downloaded: ${cause}`;
 	}
 }
