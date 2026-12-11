@@ -3370,7 +3370,7 @@ describe("computer.takeover opt-in modes, where omp decides", () => {
 				const native = deciding();
 				const { message } = await worker(native).error(code, { takeover: mode });
 				expect(message, code).toContain(`computer.takeover setting is "${mode}"`);
-				expect(message, code).toContain("omp decides when input takes over; nothing was sent");
+				expect(message, code).toContain("the runtime decides when input takes over; nothing was sent");
 				expect(native.sent, code).toEqual([]);
 			}
 		}

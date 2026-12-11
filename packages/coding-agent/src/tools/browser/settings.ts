@@ -64,7 +64,7 @@ export const cfgBrowserHeadless = register({
 		group: "Grep & Browser",
 		label: "Headless Browser",
 		description:
-			"Run the browser without a window (disable to show it). omp's WebKit tabs gain or lose their windows at once where the engine ships its viewer (macOS); elsewhere a visible browser is Chromium, launched in the new mode by the next open.",
+			"Run the browser without a window (disable to show it). Built-in WebKit tabs gain or lose their windows at once where the engine ships its viewer (macOS); elsewhere a visible browser is Chromium, launched in the new mode by the next open.",
 	},
 });
 
@@ -116,7 +116,7 @@ export const cfgBrowserWebKitPath = register({
 		group: "Grep & Browser",
 		label: "Browser WebKit Path",
 		description:
-			"omp's WebKit engine: its host executable, or an ABKit engine directory (which holds it as ABHost; ABHost.exe on Windows). If unset, omp runs the installed engine, ~/.o2/lib/abkit/ABHost (ABHost.exe on Windows). Supports ~. PI_BROWSER_WEBKIT_PATH overrides it.",
+			"Built-in WebKit engine: its host executable, or an ABKit engine directory (which holds it as ABHost; ABHost.exe on Windows). If unset, the runtime runs the installed engine, ~/.o2/lib/abkit/ABHost (ABHost.exe on Windows). Supports ~. PI_BROWSER_WEBKIT_PATH overrides it.",
 	},
 });
 

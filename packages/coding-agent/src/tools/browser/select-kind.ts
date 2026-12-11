@@ -89,7 +89,7 @@ export function selectBrowserKind(
 			const webkitKind = resolveWebKitKind({ settingEnabled: true, settingPath }, env);
 			if (webkitKind) return webkitKind;
 			throw new ToolError(
-				`app: "webkit" requires omp's WebKit engine, and none is installed: its host executable must be ${getWebKitHostPath()}, or be named by PI_BROWSER_WEBKIT_PATH or the browser.webkitPath setting, with PI_BROWSER_WEBKIT not set to 0.`,
+				`app: "webkit" requires the built-in WebKit engine, and none is installed: its host executable must be ${getWebKitHostPath()}, or be named by PI_BROWSER_WEBKIT_PATH or the browser.webkitPath setting, with PI_BROWSER_WEBKIT not set to 0.`,
 			);
 		}
 		case "chromium":

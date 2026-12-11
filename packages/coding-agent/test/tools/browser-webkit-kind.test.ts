@@ -158,7 +158,7 @@ describe("resolveBrowserKind with omp's WebKit host", () => {
 	it('fails a required app: "webkit" when the host is unavailable, never a quiet Chromium', async () => {
 		const required = { ...OPEN, app: "webkit" } as const;
 		for (const env of [EMPTY, { ...ENGINE, PI_BROWSER_WEBKIT: "0" }]) {
-			await expect(kind(required, {}, env)).rejects.toThrow(/app: "webkit" requires omp's WebKit engine/);
+			await expect(kind(required, {}, env)).rejects.toThrow(/app: "webkit" requires the built-in WebKit engine/);
 		}
 	});
 

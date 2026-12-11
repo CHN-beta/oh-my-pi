@@ -451,7 +451,7 @@ export class AgentProtocolHandler implements ProtocolHandler {
 		const allHint = "agent://peers?all lists every project's.";
 		let content: string;
 		if (peers.length === 0) {
-			content = all ? "No other omp instances.\n" : `No other omp instances in this project; ${allHint}\n`;
+			content = all ? "No other running instances.\n" : `No other running instances in this project; ${allHint}\n`;
 		} else {
 			const list = all ? peersByProject(peers, mesh?.project) : peerLines(peers);
 			content = `${list}\n\nRead agent://<pid>/<id> for a subagent's output; write agent://<pid> to message its main agent.${all ? "" : ` ${allHint}`}\n`;

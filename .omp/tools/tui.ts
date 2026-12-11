@@ -1268,11 +1268,11 @@ const factory = (omp: ToolHost) => {
 		name: "tui",
 		label: "TUI Debug",
 		description:
-			"Run and debug omp/pi-ui apps headlessly on a real PTY plus the " +
-			"OMP_TUI_DEBUG socket. Start defaults to omp itself " +
+			"Run and debug TUI apps headlessly on a real PTY plus the " +
+			"debug IPC socket. Start defaults to the main CLI entry " +
 			"(packages/coding-agent/src/cli.ts); override with file (a TS/JS entry, e.g. " +
-			"file: \"packages/tui/examples/debug-demo.tsx\") or bin (an executable name/path), plus optional rows/cols and args. Any omp/pi-ui app serves " +
-			"OMP_TUI_DEBUG. Ops: text (viewport screenshot as plain text), screen " +
+			"file: \"packages/tui/examples/debug-demo.tsx\") or bin (an executable name/path), plus optional rows/cols and args. Any instrumented TUI app serves " +
+			"the debug socket. Ops: text (viewport screenshot as plain text), screen " +
 			"(plain-text screen from kitty's real terminal core — works for any app, no " +
 			"debug socket needed; peek=N prepends N scrollback lines), frame (full " +
 			"document: history + screen), tree (surface node tree with keys/focus), values (props " +
