@@ -44,6 +44,9 @@ function createKittyImages() {
 		tsp: false,
 		emoji: { vs16Wide: false, bareFits: false },
 		styledUnderlines: false,
+		cellAspect: null,
+		italics: false,
+		glyphs: false,
 	});
 	const placeholders = signal(true);
 	const store = new TerminalImages({ capabilities: caps, placeholders });
@@ -112,6 +115,9 @@ describe("tui.renderMath setting and MarkdownLook.math", () => {
 			tsp: false,
 			emoji: { vs16Wide: false, bareFits: false },
 			styledUnderlines: false,
+			cellAspect: null,
+			italics: false,
+			glyphs: false,
 		});
 		const placeholders = signal(false);
 		const store = new TerminalImages({ capabilities: caps, placeholders });

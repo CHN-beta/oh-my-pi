@@ -116,7 +116,7 @@ describe("extension provider registration rollback", () => {
 	});
 
 	test("applies provider replacement after runtime initialization", async () => {
-		const tempDir = TempDir.createSync("@provider-replacement-");
+		const tempDir = TempDir.createSync("provider-replacement-");
 		// `cliproxyapi` has an env fallback (`CLIPROXYAPI_API_KEY`); a developer
 		// shell exporting it would make the provider look authenticated after the
 		// replacement installs no config key. Pin the env empty for this assertion.
@@ -182,6 +182,8 @@ describe("extension provider registration rollback", () => {
 					getContextUsage: () => undefined,
 					compact: async () => {},
 					getSystemPrompt: () => [],
+					getSkills: () => [],
+					setSkillHidden: async () => {},
 				},
 			);
 
@@ -201,7 +203,7 @@ describe("extension provider registration rollback", () => {
 	});
 
 	test("uses extension usage providers and restores built-in resolution on unregister", async () => {
-		const tempDir = TempDir.createSync("@extension-usage-provider-");
+		const tempDir = TempDir.createSync("extension-usage-provider-");
 		const usageFetch: typeof fetch = Object.assign(
 			async (..._args: Parameters<typeof fetch>) => new Response(null, { status: 500 }),
 			{ preconnect: fetch.preconnect },

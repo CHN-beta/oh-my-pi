@@ -186,4 +186,14 @@ describe("task spawn validation", () => {
 		const text = await executeText({ agent: "scout", task: "Map auth.", solutionSpace: "c", thinkingLevel: level });
 		expect(text).toContain("invalid `thinkingLevel`");
 	});
+
+	it.each([
+		["permissive (default)", undefined, "default permissive"],
+		["strict", "strict", "default strict"],
+	] as const)("tells the model that subagents of a %s session inherit its schemaMode", async (_label, mode, line) => {
+		vi.spyOn(discoveryModule, "discoverAgents").mockResolvedValue({ agents: [], projectAgentsDir: null });
+		const session = createSession({ settings: { "task.structured": true } });
+		session.outputSchemaMode = mode;
+		expect((await TaskTool.create(session)).description).toContain(line);
+	});
 });

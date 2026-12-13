@@ -8,8 +8,7 @@
  * 2. Shape validation rejects stale `schema`, `tasks`/`context` while batch
  *    is disabled, top-level `task` in batch calls, empty/invalid items,
  *    duplicate names, and a missing shared `context`.
- * 3. With `async.enabled=true`, a batch call registers one background job per
- *    item; with `async.enabled=false`, it blocks and returns merged results.
+ * 3. A managed batch registers one job per nonblocking item.
  *    Both modes forward the shared `context`; the flat form stays accepted at
  *    runtime for internal callers.
  */
@@ -209,7 +208,7 @@ describe("task.batch schema gating", () => {
 		expect(getSchemaProperties(flat).schemaMode).toBeUndefined();
 		expect(flat.description).not.toContain("outputSchema");
 
-		const batch = await TaskTool.create(createSession({ settings: { "task.batch": true, "async.enabled": true } }));
+		const batch = await TaskTool.create(createSession({ settings: { "task.batch": true,} }));
 		expect(getBatchItemProperties(batch).outputSchema).toBeUndefined();
 		expect(getBatchItemProperties(batch).schemaMode).toBeUndefined();
 		expect(batch.description).not.toContain("outputSchema");
@@ -220,9 +219,9 @@ describe("task.batch schema gating", () => {
 			taskAgent,
 			{ ...taskAgent, name: "reporter", description: "Reports a verdict", structured: true },
 		]);
-		const session = createSession({ settings: { "task.batch": true, "async.enabled": true } });
+		const session = createSession({ settings: { "task.batch": true,} });
 		const tool = await TaskTool.create(session);
-		const navigation = "nested `/reports/0/data`";
+		const navigation = "nested /reports/0/data";
 
 		const optedIn = tool.description;
 		expect(optedIn).toContain(navigation);
@@ -236,7 +235,7 @@ describe("task.batch schema gating", () => {
 		cfgTaskDisabledAgents.override(session.settings, []);
 		cfgTaskStructured.override(session.settings, true);
 		const settingOn = tool.description;
-		expect(settingOn).toContain("`outputSchema` parsed JSON payload (even when invalid)");
+		expect(settingOn).toContain("`outputSchema` parsed payload, even invalid");
 		expect(settingOn).not.toContain("STRUCTURED");
 	});
 });
@@ -291,7 +290,7 @@ describe("task.batch validation", () => {
 	it("rejects a misplaced specialist before spawning any agent", async () => {
 		mockDiscovery();
 		const run = vi.spyOn(executorModule, "runSubprocess");
-		const tool = await TaskTool.create(createSession({ settings: { "task.batch": true, "async.enabled": false } }));
+		const tool = await TaskTool.create(createSession({ settings: { "task.batch": true,} }));
 		const result = await tool.execute("misplaced-specialist", {
 			context: "Inspect changes without edits",
 			agent: "custom-auditor",
@@ -354,7 +353,7 @@ describe("task.batch validation", () => {
 			spawned.push(options.assignment);
 			return makeResult(options.id ?? "?");
 		});
-		const tool = await TaskTool.create(createSession({ settings: { "async.enabled": false, "task.batch": true } }));
+		const tool = await TaskTool.create(createSession({ settings: { "task.batch": true } }));
 		const items = getSchemaProperties(tool).tasks;
 		expect(isRecord(items) && isRecord(items.items) ? items.items.required : undefined).toContain("solutionSpace");
 
@@ -403,7 +402,6 @@ describe("task.batch validation", () => {
 		const tool = await TaskTool.create(
 			createSession({
 				settings: {
-					"async.enabled": false,
 					"task.batch": options.batch,
 					"task.structured": options.structured,
 					"task.isolation.enabled": options.isolation,
@@ -473,7 +471,6 @@ describe("task.batch validation", () => {
 			const tool = await TaskTool.create(
 				createSession({
 					settings: {
-						"async.enabled": false,
 						"task.batch": batch,
 						"task.structured": structured,
 						"task.isolation.enabled": isolation,
@@ -574,7 +571,7 @@ describe("task.batch spawning", () => {
 			createSession({
 				manager,
 				agentId: "ParentA",
-				settings: { "async.enabled": true, "task.batch": true, "task.structured": true },
+				settings: { "task.batch": true, "task.structured": true },
 			}),
 		);
 		const alphaSchema = { type: "object", properties: { alpha: { type: "string" } } };
@@ -598,7 +595,7 @@ describe("task.batch spawning", () => {
 		} as TaskParams);
 
 		const text = getFirstText(result);
-		expect(text).toContain("Launched 2 background agents");
+		expect(text).toContain("Spawned 2 background agents");
 		expect(text).toContain("- `Alpha`");
 		expect(text).toContain("- `Beta`");
 		expect(result.details?.progress?.map(progress => progress.id)).toEqual(["Alpha", "Beta"]);
@@ -672,7 +669,7 @@ describe("task.batch spawning", () => {
 
 		const manager = createManager();
 		const tool = await TaskTool.create(
-			createSession({ manager, settings: { "async.enabled": true, "task.batch": true, "task.structured": true } }),
+			createSession({ manager, settings: { "task.batch": true, "task.structured": true } }),
 		);
 		const result = await tool.execute("tc-mixed-agents", {
 			context: "Shared routing context.",
@@ -687,7 +684,7 @@ describe("task.batch spawning", () => {
 			],
 		} as TaskParams);
 
-		expect(getFirstText(result)).toContain("Launched 2 background agents");
+		expect(getFirstText(result)).toContain("Spawned 2 background agents");
 		await Promise.all([manager.getJob("Scout")!.promise, manager.getJob("Review")!.promise]);
 
 		const byId = new Map(seen.map(spawn => [spawn.id, spawn]));
@@ -717,7 +714,7 @@ describe("task.batch spawning", () => {
 
 		const manager = createManager();
 		const tool = await TaskTool.create(
-			createSession({ manager, settings: { "async.enabled": true, "task.batch": true } }),
+			createSession({ manager, settings: { "task.batch": true } }),
 		);
 
 		const result = await tool.execute("tc-single", {
@@ -725,7 +722,7 @@ describe("task.batch spawning", () => {
 			tasks: [{ name: "Solo", task: "Do the thing." }],
 		} as TaskParams);
 
-		expect(getFirstText(result)).toContain("Launched agent `Solo`");
+		expect(getFirstText(result)).toContain("Spawned agent `Solo`");
 		const job = manager.getJob(result.details!.async!.jobId)!;
 		await job.promise;
 		expect(job.status).toBe("completed");
@@ -765,7 +762,6 @@ describe("task.batch spawning", () => {
 			createSession({
 				manager,
 				settings: {
-					"async.enabled": true,
 					"task.batch": true,
 					"task.structured": true,
 					"task.agentModelOverrides": { task: "openai/gpt-4.1-mini" },
@@ -782,7 +778,7 @@ describe("task.batch spawning", () => {
 			schemaMode: "strict",
 		} as TaskParams);
 
-		expect(getFirstText(result)).toContain("Launched agent `Flat`");
+		expect(getFirstText(result)).toContain("Spawned agent `Flat`");
 		const job = manager.getJob(result.details!.async!.jobId)!;
 		await job.promise;
 		expect(job.status).toBe("completed");
@@ -806,7 +802,7 @@ describe("task.batch spawning", () => {
 
 		const manager = createManager();
 		const tool = await TaskTool.create(
-			createSession({ manager, settings: { "async.enabled": true, "task.batch": true } }),
+			createSession({ manager, settings: { "task.batch": true } }),
 		);
 		const result = await tool.execute("tc-prose", {
 			agent: "task",
@@ -820,38 +816,6 @@ describe("task.batch spawning", () => {
 		expect(captured).toEqual({ outputSchema: undefined, outputSchemaSource: undefined });
 	});
 
-	it("blocks batch execution when async.enabled is false even with a job manager", async () => {
-		mockDiscovery();
-		const seen: Array<{ id?: string; context?: string; assignment?: string }> = [];
-		vi.spyOn(executorModule, "runSubprocess").mockImplementation(async options => {
-			seen.push({ id: options.id, context: options.context, assignment: options.assignment });
-			return makeResult(options.id ?? "?");
-		});
-
-		const manager = createManager();
-		const tool = await TaskTool.create(
-			createSession({ manager, settings: { "async.enabled": false, "task.batch": true } }),
-		);
-
-		const result = await tool.execute("tc-sync-batch", {
-			context: "# Goal\nShared synchronous context.",
-			tasks: [
-				{ name: "Alpha", task: "Do A." },
-				{ name: "Beta", task: "Do B." },
-			],
-		} as TaskParams);
-
-		expect(getFirstText(result)).toContain("All done.");
-		expect(result.details?.async).toBeUndefined();
-		expect(result.details?.results.map(item => item.id).sort()).toEqual(["Alpha", "Beta"]);
-		expect(manager.getJob("Alpha")).toBeUndefined();
-		expect(manager.getJob("Beta")).toBeUndefined();
-		expect(seen.map(spawn => spawn.context)).toEqual([
-			"# Goal\nShared synchronous context.",
-			"# Goal\nShared synchronous context.",
-		]);
-	});
-
 	it("ignores a caller-supplied effort unless task.enableEffort is on", async () => {
 		mockDiscovery();
 		const efforts: Array<string | undefined> = [];
@@ -860,7 +824,7 @@ describe("task.batch spawning", () => {
 			return makeResult(options.id ?? "?");
 		});
 		const run = async (settings: Record<string, unknown>, params: TaskParams) => {
-			const tool = await TaskTool.create(createSession({ settings: { "async.enabled": false, ...settings } }));
+			const tool = await TaskTool.create(createSession({ settings: { ...settings } }));
 			await tool.execute("tc-effort", params);
 		};
 		const batch = { context: "Shared.", tasks: [{ name: "Solo", task: "Reply OK.", effort: "hi" }] } as TaskParams;
@@ -883,7 +847,7 @@ describe("task.batch spawning", () => {
 			}),
 		);
 
-		const tool = await TaskTool.create(createSession({ settings: { "async.enabled": false, "task.batch": false } }));
+		const tool = await TaskTool.create(createSession({ settings: { "task.batch": false } }));
 		const result = await tool.execute("tc-missing-artifact", {
 			name: "MissingArtifact",
 			task: "Return a long report.",
@@ -911,7 +875,7 @@ describe("task.batch spawning", () => {
 		const tool = await TaskTool.create(
 			createSession({
 				manager,
-				settings: { "async.enabled": true, "task.batch": true, "task.maxConcurrency": 1 },
+				settings: { "task.batch": true, "task.maxConcurrency": 1 },
 			}),
 		);
 
@@ -975,7 +939,7 @@ describe("batch model placement", () => {
 				.spyOn(executorModule, "runSubprocess")
 				.mockImplementation(async options => makeResult(options.id ?? "?"));
 			const tool = await TaskTool.create(
-				createSession({ settings: { "async.enabled": false, "task.batch": true, "task.perCallModel": "off" } }),
+				createSession({ settings: { "task.batch": true, "task.perCallModel": "off" } }),
 			);
 			const item = { task: "work", solutionSpace: "bounded", model: [] as string[] };
 			const params = { context: "ctx", model, tasks: [item] };
@@ -991,7 +955,7 @@ describe("batch model placement", () => {
 	it("rejects a top-level model before dispatch even when wire validation is bypassed", async () => {
 		mockDiscovery();
 		const run = vi.spyOn(executorModule, "runSubprocess").mockResolvedValue(makeResult("Unexpected"));
-		const tool = await TaskTool.create(createSession({ settings: { "task.batch": true, "async.enabled": false } }));
+		const tool = await TaskTool.create(createSession({ settings: { "task.batch": true,} }));
 		const result = await tool.execute("batch-model", {
 			context: "Shared context",
 			model: "p/requested",
@@ -1011,7 +975,7 @@ describe("batch model placement", () => {
 		mockDiscovery();
 		const run = vi.spyOn(executorModule, "runSubprocess").mockResolvedValue(makeResult("Dispatched"));
 		const tool = await TaskTool.create(
-			createSession({ settings: { "task.batch": batch, "async.enabled": false, "task.perCallModel": mode } }),
+			createSession({ settings: { "task.batch": batch, "task.perCallModel": mode } }),
 		);
 		const work = { task: "Do work", solutionSpace: "c", model: "@smol" };
 		// Through shared argument validation, as a model's tool call arrives: `model` must reach preflight in both shapes.

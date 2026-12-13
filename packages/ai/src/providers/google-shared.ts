@@ -28,11 +28,15 @@ import type {
 import { shouldSendServiceTier } from "../types";
 import { normalizeSystemPrompts, normalizeToolCallId } from "../utils";
 import { isUnresolvedBlobRef, UNRESOLVED_BLOB_AUDIO_PLACEHOLDER } from "../utils/blob-ref";
+import { transportExhaustedMessages, withReplaySafeStreamRetry } from "../utils/empty-completion-retry";
 import { AssistantMessageEventStream } from "../utils/event-stream";
+import { rawSseEvent } from "../utils/sse-debug";
 import type { RawHttpRequestDump } from "../utils/http-inspector";
 import { armPreResponseTimeout, getStreamFirstEventTimeoutMs, getStreamIdleTimeoutMs } from "../utils/idle-iterator";
 import { notifyProviderResponse } from "../utils/provider-response";
+import { getShouldRetryFromHeaders } from "../utils/retry-after";
 import { normalizeSchemaForGoogle, toolWireSchema } from "../utils/schema";
+import { notifyProviderRetry } from "../utils/retry-wait";
 import type {
 	Content,
 	FinishReason,
@@ -49,6 +53,7 @@ import { transformMessages } from "./transform-messages";
 import {
 	joinTextWithMediaPlaceholders,
 	NON_AUDIO_PLACEHOLDER,
+	NON_VIDEO_PLACEHOLDER,
 	NON_VISION_IMAGE_PLACEHOLDER,
 	normalizeAudioMimeType,
 } from "./vision-guard";
@@ -65,15 +70,6 @@ export { normalizeSchemaForGoogle };
 
 type GoogleApiType = "google-generative-ai" | "google-vertex";
 
-function convertGoogleImagePart(image: ImageContent): Part {
-	if (image.providerFile?.provider === "google" && image.providerFile.uri) {
-		return { fileData: { fileUri: image.providerFile.uri, mimeType: image.mimeType } };
-	}
-	return image.url
-		? { fileData: { fileUri: image.url, mimeType: image.mimeType } }
-		: { inlineData: { mimeType: image.mimeType, data: image.data } };
-}
-
 function convertGoogleAudioPart(audio: AudioContent): Part {
 	if (audio.providerFile?.provider === "google" && audio.providerFile.uri) {
 		return { fileData: { fileUri: audio.providerFile.uri, mimeType: normalizeAudioMimeType(audio.mimeType) } };
@@ -82,6 +78,15 @@ function convertGoogleAudioPart(audio: AudioContent): Part {
 		return { text: UNRESOLVED_BLOB_AUDIO_PLACEHOLDER };
 	}
 	return { inlineData: { mimeType: normalizeAudioMimeType(audio.mimeType), data: audio.data } };
+}
+
+function convertGoogleImagePart(image: ImageContent): Part {
+	if (image.providerFile?.provider === "google" && image.providerFile.uri) {
+		return { fileData: { fileUri: image.providerFile.uri, mimeType: image.mimeType } };
+	}
+	return image.url
+		? { fileData: { fileUri: image.url, mimeType: image.mimeType } }
+		: { inlineData: { mimeType: image.mimeType, data: image.data } };
 }
 
 /**
@@ -268,16 +273,17 @@ export function convertMessages<T extends GoogleApiType>(model: Model<T>, contex
 						if (text.trim().length === 0) continue;
 						parts.push({ text });
 					} else if (item.type === "image") {
-						if (supportsImages) {
-							parts.push(convertGoogleImagePart(item));
-						} else {
-							omittedImages = true;
-						}
+						if (supportsImages) parts.push(convertGoogleImagePart(item));
+						else omittedImages = true;
 					} else if (item.type === "audio") {
-						if (supportsAudio) {
-							parts.push(convertGoogleAudioPart(item));
+						if (supportsAudio) parts.push(convertGoogleAudioPart(item));
+						else omittedAudio = true;
+					} else if (item.type === "video") {
+						if (item.preview) {
+							if (supportsImages) parts.push(convertGoogleImagePart(item.preview));
+							else omittedImages = true;
 						} else {
-							omittedAudio = true;
+							parts.push({ text: NON_VIDEO_PLACEHOLDER });
 						}
 					}
 				}
@@ -367,43 +373,48 @@ export function convertMessages<T extends GoogleApiType>(model: Model<T>, contex
 			// Extract text, image, and audio content
 			const supportsImages = model.input.includes("image");
 			const supportsAudio = model.input.includes("audio");
-			const textContent = msg.content.filter((c): c is TextContent => c.type === "text");
-			const textResult = textContent.map(c => c.text).join("\n");
-			const imageContent = supportsImages ? msg.content.filter((c): c is ImageContent => c.type === "image") : [];
-			const audioContent = supportsAudio ? msg.content.filter((c): c is AudioContent => c.type === "audio") : [];
-			const omittedImages = !supportsImages && msg.content.some((c): c is ImageContent => c.type === "image");
-			const omittedAudio = !supportsAudio && msg.content.some((c): c is AudioContent => c.type === "audio");
+			const textParts: string[] = [];
+			const rawImages: ImageContent[] = [];
+			const rawAudio: AudioContent[] = [];
+			for (const c of msg.content) {
+				if (c.type === "text") textParts.push(c.text);
+				else if (c.type === "image") rawImages.push(c);
+				else if (c.type === "audio") rawAudio.push(c);
+				else if (c.type === "video") {
+					if (c.preview) rawImages.push(c.preview);
+					else textParts.push(NON_VIDEO_PLACEHOLDER);
+				}
+			}
+			const textResult = textParts.join("\n");
+			const imageContent = supportsImages ? rawImages : [];
+			const audioContent = supportsAudio ? rawAudio : [];
+			const omittedImages = !supportsImages && rawImages.length > 0;
+			const omittedAudio = !supportsAudio && rawAudio.length > 0;
 
 			const hasText = textResult.length > 0;
 			const hasImages = imageContent.length > 0;
 			const hasAudio = audioContent.length > 0;
-			const hasMedia = hasImages || hasAudio;
 
 			// Gemini 3+ models support multimodal function responses with media nested inside
 			// functionResponse.parts. Gemini < 3 still needs a separate user media turn.
 			const modelSupportsMultimodalFunctionResponse = model.compat.multimodalFunctionResponse;
 
-			const fallbackText =
-				hasImages && hasAudio
-					? "(see attached media)"
-					: hasImages
-						? "(see attached image)"
+			// Use "output" key for success, "error" key for errors as per SDK documentation
+			const baseText = hasText
+				? textResult.toWellFormed()
+				: hasImages || hasAudio
+					? hasImages && hasAudio
+						? "(see attached media)"
 						: hasAudio
 							? "(see attached audio)"
-							: "";
-			// Use "output" key for success, "error" key for errors as per SDK documentation
-			const responseValue =
-				omittedImages || omittedAudio
-					? joinTextWithMediaPlaceholders(
-							hasText ? textResult.toWellFormed() : fallbackText,
-							omittedImages,
-							omittedAudio,
-						)
-					: hasText
-						? textResult.toWellFormed()
-						: fallbackText;
+							: "(see attached image)"
+					: "";
+			const responseValue = joinTextWithMediaPlaceholders(baseText, omittedImages, omittedAudio);
 
-			const mediaParts = [...imageContent.map(convertGoogleImagePart), ...audioContent.map(convertGoogleAudioPart)];
+			const mediaParts: Part[] = [
+				...imageContent.map(convertGoogleImagePart),
+				...audioContent.map(convertGoogleAudioPart),
+			];
 
 			const includeId = model.compat.supportsFunctionPartId;
 			const emittedName = emittedToolCallNames.get(msg.toolCallId);
@@ -411,7 +422,7 @@ export function convertMessages<T extends GoogleApiType>(model: Model<T>, contex
 				functionResponse: {
 					name: emittedName ?? msg.toolName,
 					response: msg.isError ? { error: responseValue } : { output: responseValue },
-					...(hasMedia && modelSupportsMultimodalFunctionResponse && { parts: mediaParts }),
+					...(mediaParts.length > 0 && modelSupportsMultimodalFunctionResponse && { parts: mediaParts }),
 					...(includeId ? { id: msg.toolCallId } : {}),
 				},
 			};
@@ -430,13 +441,11 @@ export function convertMessages<T extends GoogleApiType>(model: Model<T>, contex
 			}
 
 			// For Gemini < 3, buffer media for a separate user message after the functionResponse turn
-			if (hasMedia && !modelSupportsMultimodalFunctionResponse) {
+			if (mediaParts.length > 0 && !modelSupportsMultimodalFunctionResponse) {
+				const label = hasImages && hasAudio ? "Tool result media:" : hasAudio ? "Tool result audio:" : "Tool result image:";
 				pendingToolImages.push({
 					ordinal: callOrder.ordinal(msg.toolCallId),
-					parts: [
-						{ text: hasImages && hasAudio ? "Tool result media:" : hasAudio ? "Tool result audio:" : "Tool result image:" },
-						...mediaParts,
-					],
+					parts: [{ text: label }, ...mediaParts],
 				});
 			}
 		}
@@ -1052,11 +1061,16 @@ export function buildGoogleGenerateContentParams<T extends "google-generative-ai
 	const contents = convertMessages(model, context);
 
 	const generationConfig: GenerateContentConfig = {};
-	if (options.temperature !== undefined) generationConfig.temperature = options.temperature;
 	if (options.maxTokens !== undefined) generationConfig.maxOutputTokens = options.maxTokens;
-	if (options.topP !== undefined) generationConfig.topP = options.topP;
-	if (options.topK !== undefined) generationConfig.topK = options.topK;
-	if (options.presencePenalty !== undefined) generationConfig.presencePenalty = options.presencePenalty;
+	if (model.compat.supportsSamplingParams !== false) {
+		const allowed = model.compat.samplingParameters;
+		if (options.temperature !== undefined && allowed?.includes("temperature") !== false) {
+			generationConfig.temperature = options.temperature;
+		}
+		if (options.topP !== undefined && allowed?.includes("top_p") !== false) generationConfig.topP = options.topP;
+		if (options.topK !== undefined && allowed?.includes("top_k") !== false) generationConfig.topK = options.topK;
+		if (options.presencePenalty !== undefined) generationConfig.presencePenalty = options.presencePenalty;
+	}
 
 	const config: GenerateContentConfig = {
 		...(Object.keys(generationConfig).length > 0 && generationConfig),
@@ -1176,7 +1190,7 @@ export function googleStreamRequestId(response: Response): string | null {
 	);
 }
 
-export function streamGoogleGenAI<T extends "google-generative-ai" | "google-vertex">(args: {
+function streamGoogleGenAIOnce<T extends "google-generative-ai" | "google-vertex">(args: {
 	model: Model<T>;
 	options: GoogleSharedStreamOptions | undefined;
 	api: T;
@@ -1207,6 +1221,7 @@ export function streamGoogleGenAI<T extends "google-generative-ai" | "google-ver
 			timestamp: Date.now(),
 		};
 		let rawRequestDump: RawHttpRequestDump | undefined;
+		let skipOuterProviderRetry = false;
 
 		try {
 			const plan = await prepare();
@@ -1245,17 +1260,23 @@ export function streamGoogleGenAI<T extends "google-generative-ai" | "google-ver
 				maxAttempts: number,
 			): Promise<ReadableStream<Uint8Array>> => {
 				let clearWatchdog: (() => void) | undefined;
+				let watchdogSignal: AbortSignal | undefined;
 				let response: Response;
+				// The verdict describes the latest request only: a regional 404's veto must not
+				// leak into the global fallback attempt.
+				skipOuterProviderRetry = false;
 				try {
 					response = await fetchWithRetry(requestUrl, {
 						method: "POST",
 						headers: { ...plan.headers, "Content-Type": "application/json", Accept: "text/event-stream" },
 						body: requestBody,
 						signal: options?.signal,
+						onRetry: retry => notifyProviderRetry(options, model, retry),
 						prepareInit: () => {
 							clearWatchdog?.();
 							const watchdog = armPreResponseTimeout(options?.signal, firstEventTimeoutMs);
 							clearWatchdog = watchdog.clear;
+							watchdogSignal = watchdog.signal;
 							return { signal: watchdog.signal };
 						},
 						maxAttempts,
@@ -1264,13 +1285,21 @@ export function streamGoogleGenAI<T extends "google-generative-ai" | "google-ver
 						timeout: false,
 					});
 					if (!response.ok) {
+						if (response.status === 429 || getShouldRetryFromHeaders(response.headers) === false) {
+							skipOuterProviderRetry = true;
+						}
 						const errorText = await response.text().catch(() => "");
 						throw new AIError.GoogleApiError(
-							`Google API error (${response.status}): ${extractGoogleErrorMessage(errorText, response.status)}`,
+							`Google API error (${response.status}): ${extractGoogleErrorMessage(errorText, response.status, response.headers.get("content-type"))}`,
 							response.status,
 							{ headers: response.headers },
 						);
 					}
+				} catch (error) {
+					if (watchdogSignal?.aborted && !options?.signal?.aborted) {
+						skipOuterProviderRetry = true;
+					}
+					throw error;
 				} finally {
 					clearWatchdog?.();
 				}
@@ -1311,7 +1340,7 @@ export function streamGoogleGenAI<T extends "google-generative-ai" | "google-ver
 			// observer turns on per-line raw capture in `readSseJson`.
 			const onSseEvent = options?.onSseEvent;
 			const sseObserver: SseEventObserver | undefined = onSseEvent
-				? event => onSseEvent({ event: event.event, data: event.data, raw: [...event.raw] }, model)
+				? event => onSseEvent(rawSseEvent(event), model)
 				: undefined;
 			// Gemini occasionally finishes with `finishReason: STOP` while emitting only an empty
 			// text part and no tool call. Delivered as-is the agent receives a blank message and
@@ -1346,6 +1375,7 @@ export function streamGoogleGenAI<T extends "google-generative-ai" | "google-ver
 					break;
 				}
 				if (emptyAttempt >= MAX_EMPTY_STREAM_RETRIES) {
+					skipOuterProviderRetry = true;
 					throw new AIError.ProviderResponseError(
 						`Google API returned an empty response (finishReason STOP with no content) after ${MAX_EMPTY_STREAM_RETRIES + 1} attempts`,
 						{ provider: model.provider, kind: "empty-body" },
@@ -1362,12 +1392,41 @@ export function streamGoogleGenAI<T extends "google-generative-ai" | "google-ver
 
 			finishStream(stream, output, output.stopReason as "length" | "stop" | "toolUse", startTime, firstTokenTime);
 		} catch (error) {
-			const result = await AIError.finalize(error, { api: model.api, signal: options?.signal, rawRequestDump });
+			const result = await AIError.finalize(error, {
+				api: model.api,
+				provider: model.provider,
+				model: model.id,
+				signal: options?.signal,
+				rawRequestDump,
+			});
+			if (skipOuterProviderRetry) transportExhaustedMessages.add(output);
 			failStream(stream, output, result, startTime, firstTokenTime);
 		}
 	})();
 
 	return stream;
+}
+
+const GOOGLE_PROVIDER_ERROR_RETRIES = 1;
+
+export function streamGoogleGenAI<T extends "google-generative-ai" | "google-vertex">(args: {
+	model: Model<T>;
+	context: Context;
+	options: GoogleSharedStreamOptions | undefined;
+	api: T;
+	prepare: () => GoogleGenAIRequestPlan | Promise<GoogleGenAIRequestPlan>;
+}): AssistantMessageEventStream {
+	return withReplaySafeStreamRetry(
+		args.model,
+		args.context,
+		args.options,
+		(_model, _context, attemptOptions) => streamGoogleGenAIOnce({ ...args, options: attemptOptions }),
+		{
+			retryEmptyCompletion: false,
+			retryProviderErrors: true,
+			maxProviderErrorRetries: GOOGLE_PROVIDER_ERROR_RETRIES,
+		},
+	);
 }
 
 /**
@@ -1419,7 +1478,7 @@ function paramsToWireBody(params: GenerateContentParameters): Record<string, unk
  * a per-minute throttle (retryable), and reducing the body to `error.message`
  * hid both, so every billing 429 replayed as a transient rate limit (#13090).
  */
-export function extractGoogleErrorMessage(errorText: string, status: number): string {
+export function extractGoogleErrorMessage(errorText: string, status: number, contentType?: string | null): string {
 	if (!errorText) return "Unknown error";
 	try {
 		const parsed = JSON.parse(errorText) as {
@@ -1433,6 +1492,6 @@ export function extractGoogleErrorMessage(errorText: string, status: number): st
 			? error.message
 			: `${error.message} ${JSON.stringify(residue)}`;
 	} catch {
-		return errorText;
+		return AIError.summarizeHtmlErrorBody(errorText, status, contentType) ?? errorText;
 	}
 }

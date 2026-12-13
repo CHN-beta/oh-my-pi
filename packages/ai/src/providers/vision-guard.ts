@@ -3,6 +3,32 @@ import type { Api, AudioContent, ImageContent, Model, TextContent, UserContentBl
 
 export const NON_VISION_IMAGE_PLACEHOLDER = "[image omitted: model does not support vision]";
 export const NON_AUDIO_PLACEHOLDER = "[audio omitted: model does not support audio]";
+export const NON_VIDEO_PLACEHOLDER = "[video omitted: model does not support video]";
+
+/**
+ * Flatten `audio` and `video` blocks for providers that only speak text + images:
+ * videos degrade to their contact-sheet preview image (if present) and audio degrades
+ * to a placeholder note. Returns the original array when no audio/video blocks appear.
+ */
+export function flattenFallbackMediaBlocks(
+	content: ReadonlyArray<UserContentBlock>,
+): ReadonlyArray<TextContent | ImageContent> {
+	if (!content.some(block => block.type === "audio" || block.type === "video")) {
+		return content as ReadonlyArray<TextContent | ImageContent>;
+	}
+	const out: Array<TextContent | ImageContent> = [];
+	for (const block of content) {
+		if (block.type === "text" || block.type === "image") {
+			out.push(block);
+		} else if (block.type === "video") {
+			if (block.preview) out.push(block.preview);
+			else out.push({ type: "text", text: NON_VIDEO_PLACEHOLDER });
+		} else if (block.type === "audio") {
+			out.push({ type: "text", text: NON_AUDIO_PLACEHOLDER });
+		}
+	}
+	return out;
+}
 
 export function partitionVisionContent(
 	content: ReadonlyArray<UserContentBlock>,
@@ -12,13 +38,25 @@ export function partitionVisionContent(
 	imageBlocks: ImageContent[];
 	omittedImages: boolean;
 } {
-	const textBlocks = content.filter((block): block is TextContent => block.type === "text");
-	const imageBlocks = content.filter((block): block is ImageContent => block.type === "image");
+	const flattened = flattenFallbackMediaBlocks(content);
+	const textBlocks = flattened.filter((block): block is TextContent => block.type === "text");
+	const imageBlocks = flattened.filter((block): block is ImageContent => block.type === "image");
 	return {
 		textBlocks,
 		imageBlocks: supportsImages ? imageBlocks : [],
 		omittedImages: !supportsImages && imageBlocks.length > 0,
 	};
+}
+
+export function joinTextWithImagePlaceholder(text: string, omittedImages: boolean): string {
+	const parts: string[] = [];
+	if (text.length > 0) {
+		parts.push(text);
+	}
+	if (omittedImages) {
+		parts.push(NON_VISION_IMAGE_PLACEHOLDER);
+	}
+	return parts.join("\n");
 }
 
 export function partitionMediaContent(
@@ -41,17 +79,6 @@ export function partitionMediaContent(
 		omittedImages: !options.supportsImages && imageBlocks.length > 0,
 		omittedAudio: !options.supportsAudio && audioBlocks.length > 0,
 	};
-}
-
-export function joinTextWithImagePlaceholder(text: string, omittedImages: boolean): string {
-	const parts: string[] = [];
-	if (text.length > 0) {
-		parts.push(text);
-	}
-	if (omittedImages) {
-		parts.push(NON_VISION_IMAGE_PLACEHOLDER);
-	}
-	return parts.join("\n");
 }
 
 export function joinTextWithMediaPlaceholders(text: string, omittedImages: boolean, omittedAudio: boolean): string {

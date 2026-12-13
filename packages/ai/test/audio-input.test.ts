@@ -107,10 +107,7 @@ describe("OpenAI Responses audio encoding", () => {
 			{ type: "input_text", text: "Transcribe this" },
 			{
 				type: "input_audio",
-				input_audio: {
-					data: SAMPLE_AUDIO.data,
-					format: "webm",
-				},
+				audio_url: `data:${SAMPLE_AUDIO.mimeType};base64,${SAMPLE_AUDIO.data}`,
 			},
 		]);
 	});
@@ -272,6 +269,7 @@ describe("OpenAI Chat Completions audio encoding & toolResult hoisting", () => {
 describe("OpenAI Responses encodeResponsesToolResultOutput audio handling", () => {
 	it("encodes pure-audio and mixed-media tool results", () => {
 		const audioOnlyModel = makeOpenAICompletionsModel(["text", "audio"]);
+		const pureHoisted: unknown[] = [];
 		const pureAudioResult = encodeResponsesToolResultOutput(
 			{
 				role: "toolResult",
@@ -283,12 +281,15 @@ describe("OpenAI Responses encodeResponsesToolResultOutput audio handling", () =
 			},
 			audioOnlyModel,
 			false,
+			pureHoisted as never,
 		);
-		expect(pureAudioResult.outputText).toBe("(see attached audio)");
-		expect(pureAudioResult.output).toEqual([
-			{ type: "input_audio", input_audio: { data: SAMPLE_AUDIO.data, format: "webm" } },
+		expect(pureAudioResult.outputText).toBe("(audio attached in following user message)");
+		expect(pureHoisted).toEqual([
+			{ type: "input_text", text: "Attached audio from read:" },
+			{ type: "input_audio", audio_url: `data:${SAMPLE_AUDIO.mimeType};base64,${SAMPLE_AUDIO.data}` },
 		]);
 
+		const mixedHoisted: unknown[] = [];
 		const mixedResult = encodeResponsesToolResultOutput(
 			{
 				role: "toolResult",
@@ -300,11 +301,12 @@ describe("OpenAI Responses encodeResponsesToolResultOutput audio handling", () =
 			},
 			audioOnlyModel,
 			false,
+			mixedHoisted as never,
 		);
-		expect(mixedResult.outputText).toBe(`(see attached audio)\n${NON_VISION_IMAGE_PLACEHOLDER}`);
-		expect(mixedResult.output).toEqual([
-			{ type: "input_text", text: NON_VISION_IMAGE_PLACEHOLDER },
-			{ type: "input_audio", input_audio: { data: SAMPLE_AUDIO.data, format: "webm" } },
+		expect(mixedResult.outputText).toContain(NON_VISION_IMAGE_PLACEHOLDER);
+		expect(mixedHoisted).toEqual([
+			{ type: "input_text", text: "Attached audio from read:" },
+			{ type: "input_audio", audio_url: `data:${SAMPLE_AUDIO.mimeType};base64,${SAMPLE_AUDIO.data}` },
 		]);
 	});
 });

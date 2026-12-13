@@ -3,8 +3,9 @@
  * soft line breaks; the block renderer wraps it).
  */
 import type { TspSpan } from "@oh-my-pi/pi-wire";
+import { SgrState, sgrParams } from "../ansi";
+import { type LatexOptions, latexToUnicode } from "../latex";
 import { visibleWidth } from "../width";
-import { latexToUnicode } from "../latex";
 import type { MathToken, Token, Tokens } from "./lexer";
 import { extensionLinkMarker } from "./links";
 import type { MarkdownStyles } from "./styles";
@@ -35,10 +36,12 @@ export interface InlineEnvironment {
 	readonly linkTarget?: (href: string) => string | undefined;
 	/** Whether an href is an extension link (its scheme registered by the host). */
 	readonly extensionLink?: (href: string) => boolean;
-	/** Literal runs drawn as these spans wherever they occur in prose. */
+	/** Marks drawn over their literal runs wherever those occur in prose; `from`/`to` ranges are not consulted here. */
 	readonly marks?: readonly TspSpan[];
 	/** Resolve an inline math span to a single-row Kitty placeholder run, or undefined to fall back to Unicode. */
 	readonly inlineMath?: (latex: string, availableWidth: number, room: number, ctx: InlineContext) => string | undefined;
+	/** Options forwarded to inline LaTeX rendering (color depth, italics support). */
+	readonly latex?: LatexOptions;
 }
 
 const ENTITY: Readonly<Record<string, string>> = {
@@ -169,23 +172,31 @@ function childContext(ctx: InlineContext, renderedSoFar: string): InlineContext 
 	return { ...ctx, startColumn };
 }
 
-function renderLink(env: InlineEnvironment, ctx: InlineContext, token: Tokens.Link): string {
+/** Re-open the prose style after a wrapper closed it, then the pre-painted input style over it. */
+function restoreStyle(ctx: InlineContext, sgr: SgrState): string {
+	return sgr.plain ? ctx.restore : ctx.restore + sgr.open();
+}
+
+function renderLink(env: InlineEnvironment, ctx: InlineContext, token: Tokens.Link, sgr: SgrState): string {
 	const { styles } = env;
 	const linkCtx: InlineContext = { text: ctx.text, restore: ctx.restore };
 	const href = token.href;
 	if (env.extensionLink?.(href)) {
-		const label = styles.extensionLink(styles.underline(renderInline(env, token.tokens, linkCtx)));
-		return extensionLinkMarker(href, label) + ctx.restore;
+		const label = styles.extensionLink(styles.underline(renderInline(env, token.tokens, linkCtx, sgr)));
+		return extensionLinkMarker(href, label) + restoreStyle(ctx, sgr);
 	}
-	const label = styles.link(styles.underline(renderInline(env, token.tokens, linkCtx)));
+	const label = styles.link(styles.underline(renderInline(env, token.tokens, linkCtx, sgr)));
 	const target = env.linkTarget?.(href) ?? href;
 	const bare = token.text === href || href === `mailto:${token.text}`;
 	let out = env.hyperlinks ? osc8(target, label) : label;
-	if (!bare && env.linkUrls !== false) {
+	// A label with nothing visible to click (empty, whitespace, an alt-less image)
+	// keeps the suffix even with linkUrls off, or the link would vanish.
+	const unlabeled = token.text.trim() === "" || visibleWidth(label) === 0;
+	if (!bare && (env.linkUrls !== false || unlabeled)) {
 		const url = styles.linkUrl(`(${href})`);
 		out += ` ${env.hyperlinks ? osc8(target, url) : url}`;
 	}
-	return out + ctx.restore;
+	return out + restoreStyle(ctx, sgr);
 }
 
 /** Open HTML lists while rendering a run of inline tokens. */
@@ -195,10 +206,16 @@ interface HtmlList {
 }
 
 /** Render inline tokens in `ctx`. */
-export function renderInline(env: InlineEnvironment, tokens: readonly Token[], ctx: InlineContext): string {
+export function renderInline(
+	env: InlineEnvironment,
+	tokens: readonly Token[],
+	ctx: InlineContext,
+	sgr: SgrState = new SgrState(),
+): string {
 	const { styles } = env;
 	let out = "";
-	// A line break swallows the spaces around it.
+	// Keep prose style off while pre-painted SGR is active.
+	const activeCtx = (): InlineContext => (sgr.plain ? ctx : PLAIN_CONTEXT);
 	let afterBreak = false;
 	// A closed `<p>` puts what follows on its own line.
 	let pendingBreak = false;
@@ -224,7 +241,7 @@ export function renderInline(env: InlineEnvironment, tokens: readonly Token[], c
 				if (pendingBreak && !atLineStart(out)) lineBreak();
 				pendingBreak = false;
 				afterMarker = false;
-				out += proseText(env, ctx, raw);
+				out += proseText(env, activeCtx(), raw);
 				continue;
 			}
 			switch (tag.name) {
@@ -251,7 +268,7 @@ export function renderInline(env: InlineEnvironment, tokens: readonly Token[], c
 					);
 					if (pendingBreak && !atLineStart(out)) lineBreak();
 					pendingBreak = false;
-					out += styles.code(code) + ctx.restore;
+					out += styles.code(code) + restoreStyle(ctx, sgr);
 					index = close;
 					break;
 				}
@@ -301,32 +318,35 @@ export function renderInline(env: InlineEnvironment, tokens: readonly Token[], c
 		switch (token.type) {
 			case "text": {
 				const text = token as Tokens.Text;
-				if (text.tokens) out += renderInline(env, text.tokens, childContext(ctx, out));
-				else out += proseText(env, ctx, breakBefore ? text.text.trimStart() : text.text);
+				if (text.tokens) out += renderInline(env, text.tokens, childContext(ctx, out), sgr);
+				else {
+					const value = breakBefore ? text.text.trimStart() : text.text;
+					out += proseText(env, activeCtx(), value);
+				}
 				break;
 			}
 			case "escape":
-				out += ctx.text((token as Tokens.Escape).text);
+				out += activeCtx().text((token as Tokens.Escape).text);
 				break;
 			case "strong":
-				out += styles.strong(renderInline(env, (token as Tokens.Strong).tokens, childContext(ctx, out))) + ctx.restore;
+				out += styles.strong(renderInline(env, (token as Tokens.Strong).tokens, childContext(ctx, out), sgr)) + restoreStyle(ctx, sgr);
 				break;
 			case "em":
-				out += styles.em(renderInline(env, (token as Tokens.Em).tokens, childContext(ctx, out))) + ctx.restore;
+				out += styles.em(renderInline(env, (token as Tokens.Em).tokens, childContext(ctx, out), sgr)) + restoreStyle(ctx, sgr);
 				break;
 			case "del":
-				out += styles.strike(renderInline(env, (token as Tokens.Del).tokens, childContext(ctx, out))) + ctx.restore;
+				out += styles.strike(renderInline(env, (token as Tokens.Del).tokens, childContext(ctx, out), sgr)) + restoreStyle(ctx, sgr);
 				break;
 			case "codespan": {
 				const code = decodeEntities((token as Tokens.Codespan).text);
-				out += (CODE_HEX.test(code) ? swatch(env, code) : styles.code(code)) + ctx.restore;
+				out += (CODE_HEX.test(code) ? swatch(env, code) : styles.code(code)) + restoreStyle(ctx, sgr);
 				break;
 			}
 			case "link":
-				out += renderLink(env, ctx, token as Tokens.Link);
+				out += renderLink(env, ctx, token as Tokens.Link, sgr);
 				break;
 			case "image":
-				out += ctx.text((token as Tokens.Image).text);
+				out += activeCtx().text((token as Tokens.Image).text);
 				break;
 			case "br":
 				lineBreak();
@@ -337,20 +357,28 @@ export function renderInline(env: InlineEnvironment, tokens: readonly Token[], c
 					const used = (ctx.startColumn ?? 0) + visibleWidth(out);
 					const room = ctx.availableWidth - used;
 					if (room >= 2) {
-						const graphic = env.inlineMath(latex, ctx.availableWidth, room, ctx);
+						const graphic = env.inlineMath(latex, ctx.availableWidth, room, activeCtx());
 						if (graphic !== undefined) {
-							out += graphic + ctx.restore;
+							out += graphic + restoreStyle(ctx, sgr);
 							break;
 						}
 					}
 				}
-				out += ctx.text(latexToUnicode(latex));
+				out += activeCtx().text(latexToUnicode(latex, env.latex));
 				break;
 			}
 			case "checkbox":
 				break;
+			case "ansi": {
+				const raw = token.raw;
+				out += raw;
+				const params = sgrParams(raw);
+				if (params !== undefined) sgr.apply(params);
+				afterBreak = breakBefore;
+				break;
+			}
 			default:
-				out += ctx.text(token.raw);
+				out += activeCtx().text(token.raw);
 		}
 	}
 	return out;

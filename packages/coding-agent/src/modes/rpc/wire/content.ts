@@ -8,6 +8,7 @@
  * persisted messages missing newer fields still decode. The conformance test
  * pins the discriminator sets.
  */
+import { THINKING_EFFORTS } from "@oh-my-pi/pi-catalog/effort";
 import { doc, type WireDefs } from "./dsl";
 
 const JSON_OBJECT = "Record<string, unknown>";
@@ -45,11 +46,12 @@ export const messageDefs = {
 			type: "'audio'",
 			data: doc("string", "Base64-encoded audio bytes."),
 			mimeType: "string",
-			"durationMs?": "number",
-			"filename?": "string",
-			"providerFile?": JSON_OBJECT,
+			"format?": "string",
+			"sampleRate?": "number",
+			"durationSeconds?": "number",
+			"sourcePath?": "string",
 		},
-		"Inline audio; also the shape hosts send with prompts.",
+		"Inline audio attachment carried in user or tool-result messages.",
 	),
 	ToolCall: {
 		type: "'toolCall'",
@@ -94,6 +96,7 @@ export const messageDefs = {
 		"credits?": JSON_OBJECT,
 		"aiu?": JSON_OBJECT,
 		"aiuMissing?": doc("boolean", "The model reports AI credits and this call's billing frame never arrived."),
+		"tokensMissing?": doc("boolean", "The provider reported no token counts: they and `cost` are unknown, not zero."),
 		cost: "UsageCost",
 	},
 
@@ -152,6 +155,7 @@ export const messageDefs = {
 		"attribution?": "Attribution",
 		"prunedAt?": "number",
 		"useless?": "boolean",
+		"noop?": "boolean",
 		timestamp: "number",
 	},
 	BashExecutionMessage: {
@@ -214,7 +218,6 @@ export const messageDefs = {
 		"byteSize?": "number.integer",
 		"skippedReason?": "'tooLarge' | 'binary'",
 		"image?": "ImageContent",
-		"audio?": "AudioContent",
 	},
 	FileMentionMessage: { role: "'fileMention'", files: "FileMentionItem[]", timestamp: "number" },
 	AgentMessage: doc(
@@ -284,15 +287,15 @@ export const messageDefs = {
 	),
 } satisfies WireDefs;
 
+const effort = THINKING_EFFORTS.map(level => `'${level}'`).join(" | ");
+const thinkingLevel = `'inherit' | 'off' | ${effort}`;
+
 /** Model and thinking descriptors. */
 export const modelDefs = {
-	Effort: "'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'",
-	ThinkingLevel: doc(
-		"'inherit' | 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'",
-		"Thinking selector; `inherit` defers to a higher-level selector.",
-	),
+	Effort: effort,
+	ThinkingLevel: doc(thinkingLevel, "Thinking selector; `inherit` defers to a higher-level selector."),
 	ConfiguredThinkingLevel: doc(
-		"'auto' | 'inherit' | 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'",
+		`'auto' | ${thinkingLevel}`,
 		"User-configured thinking selector, including automatic selection.",
 	),
 	ModelCost: doc(
@@ -319,7 +322,7 @@ export const modelDefs = {
 			provider: "string",
 			baseUrl: "string",
 			reasoning: "boolean",
-			input: doc("string[]", "Accepted input modalities, e.g. `text`, `image`, `audio`."),
+			input: doc("string[]", "Accepted input modalities, e.g. `text`, `image`."),
 			cost: "ModelCost",
 			contextWindow: doc("number.integer | null", "Null when the provider does not report a limit."),
 			maxTokens: doc("number.integer | null", "Null when the provider does not report a limit."),

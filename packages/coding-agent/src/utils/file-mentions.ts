@@ -7,24 +7,26 @@
  */
 import * as fs from "node:fs/promises";
 import path from "node:path";
+import type { ImageContent } from "@oh-my-pi/pi-ai";
+import { AudioError, formatAudioDetails, prepareAudioContent } from "./audio";
+import { audioMimeForPath, isAudioPath } from "./audio-preview";
 import type { EditStore } from "@oh-my-pi/pi-natives";
-import type { AudioContent, ImageContent } from "@oh-my-pi/pi-ai";
 import { countNewlines, formatAge, formatBytes, isProbablyBinary, readImageMetadata } from "@oh-my-pi/pi-utils";
-import { formatHashlineHeader, formatNumberedLines, splitAddressableFileLines } from "../tools/hashline-format";
+import { splitMentionNamespace } from "../autocomplete/mentions/parse";
 import { normalizeToLF } from "../edit/normalize";
 import type { FileMentionMessage } from "../session/messages";
+import { formatHashlineHeader, formatNumberedLines, splitAddressableFileLines } from "../tools/hashline-format";
+import { resolveReadPath } from "../tools/path-utils";
 import {
 	DEFAULT_MAX_BYTES,
 	formatHeadTruncationNotice,
 	truncateHead,
 	truncateHeadBytes,
 } from "../tools/streaming-output";
-import { resolveReadPath } from "../tools/path-utils";
 import { formatDimensionNote, resizeImage } from "./image-resize";
-import { VideoError, buildVideoContactSheetPng, formatVideoDetails, probeVideo, videoMimeForPath } from "./video";
 import { CONVERTIBLE_EXTENSIONS, convertFileWithMarkit } from "./markit";
+import { VideoError, buildVideoContactSheetPng, formatVideoDetails, probeVideo, videoMimeForPath } from "./video";
 import { createVideoPreviewImage, isVideoPath } from "./video-preview";
-import { detectAudioMimeFromPath, MAX_AUDIO_INPUT_BYTES } from "./audio-input";
 
 /** Regex to match @filepath patterns in text */
 const FILE_MENTION_REGEX = /@(?:"([^"]+)"|'([^']+)'|([^\s@]+))/g;
@@ -41,14 +43,6 @@ const MAX_AUTO_READ_IMAGE_BYTES = 25 * 1024 * 1024; // 25MB
 function isMentionBoundary(text: string, index: number): boolean {
 	if (index === 0) return true;
 	return MENTION_BOUNDARY_REGEX.test(text[index - 1]);
-}
-
-function sanitizeMentionPath(rawPath: string): string | null {
-	let cleaned = rawPath.trim();
-	cleaned = cleaned.replace(LEADING_PUNCTUATION_REGEX, "");
-	cleaned = cleaned.replace(TRAILING_PUNCTUATION_REGEX, "");
-	cleaned = cleaned.trim();
-	return cleaned.length > 0 ? cleaned : null;
 }
 
 async function resolveMentionPath(
@@ -173,23 +167,24 @@ async function buildDirectoryListing(absolutePath: string): Promise<{ output: st
 
 /** Extract all @filepath mentions from text */
 export function extractFileMentions(text: string): string[] {
-	const matches = [...text.matchAll(FILE_MENTION_REGEX)];
-	const mentions: string[] = [];
+	const mentions = new Set<string>();
 
-	for (const match of matches) {
+	for (const match of text.matchAll(FILE_MENTION_REGEX)) {
 		const index = match.index ?? 0;
 		if (!isMentionBoundary(text, index)) continue;
 
 		const rawPath = match[1] ?? match[2] ?? match[3];
 		if (!rawPath) continue;
 
-		const cleaned = match[1] !== undefined || match[2] !== undefined ? rawPath.trim() : sanitizeMentionPath(rawPath);
-		if (!cleaned) continue;
-
-		mentions.push(cleaned);
+		const quoted = match[1] !== undefined || match[2] !== undefined;
+		const body = quoted ? rawPath.trim() : rawPath.replace(LEADING_PUNCTUATION_REGEX, "");
+		// Check before stripping trailing punctuation, which would turn a bare `@s:` into `@s`.
+		if (splitMentionNamespace(body).namespace === "s") continue;
+		const cleaned = quoted ? body : body.replace(TRAILING_PUNCTUATION_REGEX, "").trim();
+		if (cleaned) mentions.add(cleaned);
 	}
 
-	return [...new Set(mentions)];
+	return [...mentions];
 }
 
 /**
@@ -200,6 +195,10 @@ export interface FileMentionOptions {
 	autoResizeImages?: boolean;
 	useHashLines?: boolean;
 	snapshotStore?: EditStore;
+	keepMediaFile?: (
+		absolutePath: string,
+		kind: "video" | "audio",
+	) => Promise<{ url: string; filePath: string } | undefined>;
 	signal?: AbortSignal;
 }
 
@@ -268,40 +267,61 @@ export async function generateFileMentionMessages(
 				continue;
 			}
 
-			const audioMime = await detectAudioMimeFromPath(absolutePath);
-			if (audioMime) {
-				if (stat.size > MAX_AUDIO_INPUT_BYTES) {
+			if (isAudioPath(absolutePath)) {
+				try {
+					const kept = await options?.keepMediaFile?.(absolutePath, "audio");
+					const prepared = await prepareAudioContent(absolutePath, {
+						signal: options?.signal,
+						sourcePath: kept?.url ?? absolutePath,
+					});
+					const details = formatAudioDetails(
+						resolvedPath,
+						prepared.meta,
+						stat.size,
+						audioMimeForPath(absolutePath),
+					);
 					files.push({
 						path: resolvedPath,
-						content: `(skipped auto-read: audio file too large, ${formatBytes(stat.size)})`,
-						byteSize: stat.size,
-						skippedReason: "tooLarge",
+						content: details,
+						audio: prepared.audio,
 					});
-					continue;
+				} catch (error) {
+					const reason = error instanceof AudioError ? error.message : "audio attachment failed";
+					files.push({
+						path: resolvedPath,
+						content: `(skipped auto-read: ${reason})`,
+						byteSize: stat.size,
+						skippedReason: "binary",
+					});
 				}
-				const buffer = await fs.readFile(absolutePath);
-				if (buffer.length === 0) {
-					continue;
-				}
-				const audio: AudioContent = {
-					type: "audio",
-					mimeType: audioMime,
-					data: buffer.toBase64(),
-					filename: path.basename(absolutePath),
-				};
-				files.push({
-					path: resolvedPath,
-					content: `Audio file [${audioMime}, ${formatBytes(stat.size)}]`,
-					byteSize: stat.size,
-					audio,
-				});
 				continue;
 			}
 
 			if (isVideoPath(absolutePath)) {
 				try {
-					const meta = await probeVideo(absolutePath);
-					const sheet = await buildVideoContactSheetPng(absolutePath, meta);
+					const meta = await probeVideo(absolutePath, options?.signal);
+					if (!meta.videoCodec && meta.audioCodec) {
+						const kept = await options?.keepMediaFile?.(absolutePath, "audio");
+						const prepared = await prepareAudioContent(absolutePath, {
+							signal: options?.signal,
+							sourcePath: kept?.url ?? absolutePath,
+							mimeType: audioMimeForPath(absolutePath),
+						});
+						const details = formatAudioDetails(
+							resolvedPath,
+							prepared.meta,
+							stat.size,
+							audioMimeForPath(absolutePath),
+						);
+						files.push({
+							path: resolvedPath,
+							content: details,
+							audio: prepared.audio,
+						});
+						continue;
+					}
+					const kept = await options?.keepMediaFile?.(absolutePath, "video");
+					const sheet = await buildVideoContactSheetPng(absolutePath, meta, options?.signal);
 					let image: ImageContent = { type: "image", data: sheet.png.data, mimeType: sheet.png.mimeType };
 					let dimensionNote: string | undefined;
 					if (autoResizeImages) {
@@ -313,11 +333,27 @@ export async function generateFileMentionMessages(
 							// Keep the extracted sheet when resize fails.
 						}
 					}
+					const sourcePath = kept?.url ?? absolutePath;
+					const videoId = `vid_m_${Bun.hash(sourcePath).toString(36).slice(0, 12)}`;
 					const details = formatVideoDetails(resolvedPath, meta, stat.size, videoMimeForPath(absolutePath));
 					files.push({
 						path: resolvedPath,
 						content: `${details}\nPreview grid: ${sheet.thumbs} frames (${sheet.cols}x${sheet.rows})${dimensionNote ? `\n${dimensionNote}` : ""}`,
-						image: createVideoPreviewImage(image, absolutePath),
+						image: createVideoPreviewImage(image, absolutePath, { keptPath: kept?.url, videoId }),
+						video: {
+							type: "video",
+							videoId,
+							sourcePath,
+							mimeType: videoMimeForPath(absolutePath) ?? "video/mp4",
+							preview: image,
+							metadata: {
+								...(meta.durationSec !== undefined ? { durationSeconds: meta.durationSec } : {}),
+								...(meta.width !== undefined ? { width: meta.width } : {}),
+								...(meta.height !== undefined ? { height: meta.height } : {}),
+								...(meta.fps !== undefined ? { sourceFps: meta.fps } : {}),
+								hasAudio: meta.audioCodec !== undefined,
+							},
+						},
 					});
 				} catch (error) {
 					const reason = error instanceof VideoError ? error.message : "video preview failed";

@@ -8,9 +8,11 @@ import type {
 	TextContent,
 	ToolResultMessage,
 	ToolResultProviderMetadata,
+	UserContentBlock,
 	UserMessage,
 } from "@oh-my-pi/pi-ai";
 import { reachesBudgetedHost } from "@oh-my-pi/pi-ai";
+import { formatProviderImageOmission, PROVIDER_IMAGE_OMISSION_TEXT } from "@oh-my-pi/pi-ai/images/shared";
 import { adoptFactoryReplay, toGeminiTools } from "@oh-my-pi/pi-ai/providers/factory-droid/gemini";
 import { decodeDataUri } from "@oh-my-pi/pi-ai/providers/openai-data-uri";
 import { resolveFactoryDroidPolicy } from "@oh-my-pi/pi-catalog/compat/factory-droid";
@@ -26,12 +28,12 @@ import { imageDecodeFailureReason } from "../utils/image-input";
 
 const IMAGE_OMISSION: TextContent = {
 	type: "text",
-	text: "[image omitted: provider image limit]",
+	text: PROVIDER_IMAGE_OMISSION_TEXT,
 };
 
 /** Says `count` images were dropped from a message that keeps other content. */
 function omittedImages(count: number): TextContent {
-	return { type: "text", text: `[${count} image${count === 1 ? "" : "s"} omitted: provider image limit]` };
+	return { type: "text", text: formatProviderImageOmission(count) };
 }
 
 /**
@@ -138,11 +140,8 @@ function needsImageDrop(state: ImageBudgetState): boolean {
 	return state.remainingDrops > 0 || state.inlineBytes > state.byteBudget;
 }
 
-function clampContent<T extends TextContent | ImageContent | { type: "audio"; data: string; mimeType: string }>(
-	content: readonly T[],
-	state: ImageBudgetState,
-): T[] | undefined {
-	let clamped: T[] | undefined;
+function clampContent(content: readonly UserContentBlock[], state: ImageBudgetState): UserContentBlock[] | undefined {
+	let clamped: UserContentBlock[] | undefined;
 	let dropped = 0;
 	for (let index = 0; index < content.length; index++) {
 		const part = content[index];
@@ -161,9 +160,9 @@ function clampContent<T extends TextContent | ImageContent | { type: "audio"; da
 	if (!clamped) return undefined;
 	// An image-only message would otherwise go out empty; converters skip
 	// zero-block messages, silently losing the turn (e.g. an oversized pasted image).
-	if (clamped.length === 0) return [IMAGE_OMISSION as T];
+	if (clamped.length === 0) return [IMAGE_OMISSION];
 	// Kept text must not read as the whole result: say images were there.
-	clamped.push(omittedImages(dropped) as T);
+	clamped.push(omittedImages(dropped));
 	return clamped;
 }
 
@@ -296,7 +295,10 @@ function newestImageMessages(
  * `stringArguments` (the Responses and Chat Completions wires), each tool call's arguments as the JSON string that
  * wire sends, whose quotes and backslashes the body escapes again. The Anthropic and Gemini wires send an object.
  */
-function measuredContent<T extends { type: string }>(content: readonly T[], stringArguments: boolean): readonly T[] {
+function measuredContent(
+	content: ReadonlyArray<{ type: string; data?: string; arguments?: unknown }>,
+	stringArguments: boolean,
+): ReadonlyArray<{ type: string; data?: string; arguments?: unknown }> {
 	if (!content.some(part => part.type === "image" || (stringArguments && part.type === "toolCall"))) return content;
 	return content.map(part => {
 		if (part.type === "image") return { ...part, data: "" };
@@ -333,7 +335,7 @@ function otherRequestBytes(context: Context, model: Model, metadataWire: boolean
 		const message = gemini ? adoptFactoryReplay(original, gemini, nativeReplay) : original;
 		if (message.role === "toolResult") {
 			const metadata = message.providerMetadata;
-			if (!metadata || sentScreenshotBytes(message, metadataWire) === undefined) {
+			if (metadata?.type !== "computer" || sentScreenshotBytes(message, metadataWire) === undefined) {
 				return {
 					...message,
 					content: measuredContent(message.content, stringArguments),
@@ -348,7 +350,7 @@ function otherRequestBytes(context: Context, model: Model, metadataWire: boolean
 			return { ...message, details: undefined, content: [], providerMetadata: { ...metadata, screenshot } };
 		}
 		const content = Array.isArray(message.content)
-			? measuredContent(message.content as ReadonlyArray<{ type: string }>, stringArguments)
+			? measuredContent(message.content, stringArguments)
 			: message.content;
 		const payload = message.providerPayload;
 		if (!payload) return { ...message, content };
@@ -443,7 +445,7 @@ export function capArchiveFrameBytes(context: Context, model: Model): Context {
 		if (message.role !== "user" || message.historyRewriteAt === undefined || !Array.isArray(message.content)) {
 			continue;
 		}
-		const content = capFrameDataBytes(message.content as (TextContent | ImageContent)[], budget);
+		const content = capFrameDataBytes(message.content, budget);
 		if (content === message.content) continue;
 		messages ??= context.messages.slice();
 		messages[index] = { ...message, content };
@@ -540,10 +542,11 @@ function inlineImageFromDataUri(imageUrl: unknown): ImageContent | undefined {
 }
 
 /** `undefined` when every image decodes, so callers can keep the original array. */
-async function replaceUnreadableContent<
-	T extends TextContent | ImageContent | { type: "audio"; data: string; mimeType: string },
->(content: readonly T[], model: Model): Promise<T[] | undefined> {
-	let replaced: T[] | undefined;
+async function replaceUnreadableContent(
+	content: readonly UserContentBlock[],
+	model: Model,
+): Promise<UserContentBlock[] | undefined> {
+	let replaced: UserContentBlock[] | undefined;
 	for (let index = 0; index < content.length; index++) {
 		const part = content[index];
 		if (part.type !== "image" || !sendsInlineImageBytes(part, model)) continue;
@@ -553,7 +556,7 @@ async function replaceUnreadableContent<
 		replaced[index] = {
 			type: "text",
 			text: `[image omitted: undecodable ${part.mimeType ?? "image"} data (${reason})]`,
-		} as T;
+		};
 	}
 	return replaced;
 }

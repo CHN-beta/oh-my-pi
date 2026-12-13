@@ -94,6 +94,7 @@ function session(
 				"task.isolation.enabled": options.isolationEnabled ?? false,
 				"isolation.backend": "rcopy",
 				"task.enableLsp": true,
+				"eval.tools.enabled": true,
 				...(options.modelRoles ? { modelRoles: options.modelRoles } : {}),
 				...(options.isolationApply !== undefined ? { "task.isolation.apply": options.isolationApply } : {}),
 				...(options.agentServiceTierOverrides
@@ -840,9 +841,9 @@ describe("structured subagent primitive", () => {
 		const hint = await buildStructuredSubagentRecoveryHint(completed, artifactsDir);
 		const nestedPath = path.join(artifactsDir, "Worker.nested-0-sub_nested.patch");
 
-		expect(hint).toContain("Saved captured patch to /recovery/Worker.patch.");
-		expect(hint).toContain(`Saved captured nested patch to ${nestedPath}.`);
-		expect(hint).toContain("Saved captured branch as omp/task/Worker.");
+		expect(hint).toContain("Captured patch preserved at /recovery/Worker.patch.");
+		expect(hint).toContain(`Captured nested patch preserved at ${nestedPath}.`);
+		expect(hint).toContain("Captured branch preserved as omp/task/Worker.");
 		expect(await fs.readFile(nestedPath, "utf8")).toBe("diff --git a/file b/file\n");
 		await fs.rm(artifactsDir, { recursive: true, force: true });
 	});
@@ -858,8 +859,8 @@ describe("structured subagent primitive", () => {
 
 		const hint = await buildStructuredSubagentRecoveryHint(completed, artifactsDir);
 
-		expect(hint).toMatch(/Failed to write nested patches: .*(ENOTDIR|EEXIST)/);
-		expect(hint).not.toContain("Saved captured nested patch");
+		expect(hint).toMatch(/Nested patches could not be written: .*(ENOTDIR|EEXIST)/);
+		expect(hint).not.toContain("Captured nested patch");
 		await fs.rm(parent, { recursive: true, force: true });
 	});
 
@@ -986,6 +987,30 @@ describe("structured subagent primitive", () => {
 		await fs.rm(nonPlanRun.artifactsDir, { recursive: true, force: true });
 		await fs.rm(mcpDisabledRun.artifactsDir, { recursive: true, force: true });
 		await fs.rm(restrictedRun.artifactsDir, { recursive: true, force: true });
+	});
+
+	it("forwards a restricted parent's extension-tool opt-in to its children (#20291)", async () => {
+		mockDiscovery();
+		const preparedExtensions = [{ path: "<inline-0>", resolvedPath: "<inline-0>", factory: () => {}, error: null }];
+		const options: executorModule.ExecutorOptions[] = [];
+		vi.spyOn(executorModule, "runSubprocess").mockImplementation(async opt => {
+			options.push(opt);
+			return result();
+		});
+		for (const runSession of [
+			Object.assign(session(), { preparedExtensions, restrictToolNames: true, allowRestrictedExtensionTools: true }),
+			Object.assign(session(), { preparedExtensions, restrictToolNames: true }),
+		]) {
+			const settled = await runStructuredSubagent(request({ retainArtifacts: true, session: runSession }));
+			await fs.rm(settled.artifactsDir, { recursive: true, force: true });
+		}
+
+		expect(options[0]).toMatchObject({
+			restrictToolNames: true,
+			allowRestrictedExtensionTools: true,
+			preloadedPreparedExtensions: preparedExtensions,
+		});
+		expect(options[1]?.allowRestrictedExtensionTools).toBeFalsy();
 	});
 
 	it("keeps nothing of the spawning session alive in what a parked child retains", async () => {
@@ -1345,7 +1370,6 @@ describe("agent frontmatter structured opt-in", () => {
 				hasUI: false,
 				settings: Settings.isolated({
 					"task.structured": setting,
-					"async.enabled": false,
 					"task.agentIdleTtlMs": 0,
 					"compaction.enabled": false,
 					"retry.enabled": false,
@@ -1587,10 +1611,10 @@ describe("session upstream routing inheritance", () => {
 		const routedModel = parseModelPattern("openrouter/z-ai/glm-4.7@cerebras", [baseModel]).model;
 		if (!routedModel) throw new Error("Expected @cerebras routed model");
 
-		using dir = TempDir.createSync("@omp-subagent-upstream-");
+		using dir = TempDir.createSync("omp-subagent-upstream-");
 		const authStorage = await AuthStorage.create(dir.join("auth.db"));
 		authStorage.keys.setRuntime("openrouter", "test-key");
-		const settings = Settings.isolated({ "task.isolation.enabled": false, "async.enabled": false });
+		const settings = Settings.isolated({ "task.isolation.enabled": false });
 		const { session: parentSession } = await sdkModule.createAgentSession({
 			cwd: dir.path(),
 			authStorage,
@@ -1626,6 +1650,12 @@ describe("session upstream routing inheritance", () => {
 				tasks: [{ name: "Worker", solutionSpace: "single", steps: ["do work"] }],
 			});
 			expect(result.isError).toBeFalsy();
+			const manager = parentSession.asyncJobManager;
+			const job = manager?.getJob("Worker");
+			if (!manager || !job) throw new Error("Worker was not scheduled");
+			manager.acknowledgeDeliveries([job.id]);
+			await job.promise;
+			expect(job.status, job.errorText).toBe("completed");
 			expect(runSpy).toHaveBeenCalledTimes(1);
 			const spawnOptions = runSpy.mock.calls[0]?.[0];
 			expect(spawnOptions?.modelOverride).toEqual(["openrouter/z-ai/glm-4.7@cerebras"]);

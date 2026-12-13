@@ -17,19 +17,19 @@ import {
 	probeVideo,
 	videoMimeForPath,
 } from "../utils/video";
+import { AudioError, formatAudioDetails, prepareAudioContent } from "../utils/audio";
+import { audioMimeForPath, isAudioPath } from "../utils/audio-preview";
 import { createVideoPreviewImage, isVideoPath } from "../utils/video-preview";
-import { detectAudioMimeFromPath, MAX_AUDIO_INPUT_BYTES } from "../utils/audio-input";
 
 // Keep CLI startup responsive and avoid OOM when users pass huge files.
 // If a file exceeds these limits, we include it as a path-only <file/> block.
 const MAX_CLI_TEXT_BYTES = 5 * 1024 * 1024; // 5MB
 const MAX_CLI_IMAGE_BYTES = 25 * 1024 * 1024; // 25MB
-const MAX_CLI_AUDIO_BYTES = MAX_AUDIO_INPUT_BYTES;
 
 export interface ProcessedFiles {
 	text: string;
 	images: ImageContent[];
-	audio: AudioContent[];
+	audios: AudioContent[];
 }
 
 export interface ProcessFileOptions {
@@ -42,7 +42,7 @@ export async function processFileArguments(fileArgs: string[], options?: Process
 	const autoResizeImages = options?.autoResizeImages ?? true;
 	let text = "";
 	const images: ImageContent[] = [];
-	const audio: AudioContent[] = [];
+	const audios: AudioContent[] = [];
 
 	for (const fileArg of fileArgs) {
 		// Expand and resolve path (handles ~ expansion and macOS screenshot Unicode spaces)
@@ -57,9 +57,36 @@ export async function processFileArguments(fileArgs: string[], options?: Process
 		const imageMetadata = await readImageMetadata(absolutePath);
 		const mimeType = imageMetadata?.mimeType;
 		const ext = path.extname(absolutePath).toLowerCase();
+		if (isAudioPath(absolutePath)) {
+			try {
+				const prepared = await prepareAudioContent(absolutePath, { sourcePath: absolutePath });
+				audios.push(prepared.audio);
+				const details = formatAudioDetails(absolutePath, prepared.meta, stat.size, audioMimeForPath(absolutePath));
+				text += `<file name="${absolutePath}">\n${details}\n</file>\n`;
+			} catch (error) {
+				const reason = error instanceof AudioError ? error.message : "audio attachment failed";
+				text += `<file name="${absolutePath}">(skipped: ${reason})</file>\n`;
+			}
+			continue;
+		}
 		if (isVideoPath(absolutePath)) {
 			try {
 				const meta = await probeVideo(absolutePath);
+				if (!meta.videoCodec && meta.audioCodec) {
+					const prepared = await prepareAudioContent(absolutePath, {
+						sourcePath: absolutePath,
+						mimeType: audioMimeForPath(absolutePath),
+					});
+					audios.push(prepared.audio);
+					const details = formatAudioDetails(
+						absolutePath,
+						prepared.meta,
+						stat.size,
+						audioMimeForPath(absolutePath),
+					);
+					text += `<file name="${absolutePath}">\n${details}\n</file>\n`;
+					continue;
+				}
 				const sheet = await buildVideoContactSheetPng(absolutePath, meta);
 				let attachment: ImageContent = { type: "image", data: sheet.png.data, mimeType: sheet.png.mimeType };
 				if (autoResizeImages) {
@@ -77,28 +104,6 @@ export async function processFileArguments(fileArgs: string[], options?: Process
 				const reason = error instanceof VideoError ? error.message : "video preview failed";
 				text += `<file name="${absolutePath}">(skipped: ${reason})</file>\n`;
 			}
-			continue;
-		}
-		const audioMime = !mimeType ? await detectAudioMimeFromPath(absolutePath) : null;
-		if (audioMime) {
-			if (stat.size > MAX_CLI_AUDIO_BYTES) {
-				console.error(
-					chalk.yellow(
-						`Warning: Skipping audio file contents (too large: ${formatBytes(stat.size)}): ${absolutePath}`,
-					),
-				);
-				text += `<file name="${absolutePath}">(skipped: audio file too large, ${formatBytes(stat.size)})</file>\n`;
-				continue;
-			}
-			const audioBuffer = await Bun.file(absolutePath).bytes();
-			if (audioBuffer.length === 0) continue;
-			audio.push({
-				type: "audio",
-				mimeType: audioMime,
-				data: audioBuffer.toBase64(),
-				filename: path.basename(absolutePath),
-			});
-			text += `<file name="${absolutePath}">Audio file [${audioMime}, ${formatBytes(stat.size)}]</file>\n`;
 			continue;
 		}
 		const maxBytes = mimeType ? MAX_CLI_IMAGE_BYTES : MAX_CLI_TEXT_BYTES;
@@ -184,5 +189,5 @@ export async function processFileArguments(fileArgs: string[], options?: Process
 		}
 	}
 
-	return { text, images, audio };
+	return { text, images, audios };
 }

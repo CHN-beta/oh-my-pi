@@ -15,9 +15,12 @@
  * generated name when nothing survives.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
+import * as path from "node:path";
 import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async/job-manager";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { MemorySessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 import type { ExecutorOptions } from "@oh-my-pi/pi-coding-agent/task/executor";
 import * as executorModule from "@oh-my-pi/pi-coding-agent/task/executor";
 import type { AgentDefinition } from "@oh-my-pi/pi-coding-agent/task/types";
@@ -27,6 +30,7 @@ import type { SingleResult } from "@oh-my-pi/pi-coding-agent/task/task-details";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
 import type { VibeCli } from "@oh-my-pi/pi-coding-agent/tools/details/vibe";
 import { VibeSessionRegistry } from "@oh-my-pi/pi-coding-agent/vibe/runtime";
+import { TempDir } from "@oh-my-pi/pi-utils";
 
 function workerAgent(name: string, model?: string[]): AgentDefinition {
 	return {
@@ -56,7 +60,7 @@ const DEFAULT_AGENTS = [
 	workerAgent("exec", ["provider/exec-model"]),
 ];
 
-function makeParentSession(settings: Settings): ToolSession {
+function makeParentSession(settings: Settings, overrides: Partial<ToolSession> = {}): ToolSession {
 	return {
 		cwd: "/tmp",
 		settings,
@@ -67,6 +71,7 @@ function makeParentSession(settings: Settings): ToolSession {
 		getArtifactsDir: () => null,
 		taskDepth: 0,
 		enableLsp: false,
+		...overrides,
 	} as unknown as ToolSession;
 }
 
@@ -188,6 +193,80 @@ describe("vibe worker spawn options", () => {
 		).rejects.toThrow(
 			/Vibe slot "math" needs an agent named "math".*\.omp\/agents\/math\.md.*~\/\.omp\/agent\/agents\/math\.md/s,
 		);
+	});
+
+	it("stores, restores, and retains workers using the parent journal's storage", async () => {
+		using dir = TempDir.createSync("omp-vibe-storage-");
+		const storage = new MemorySessionStorage();
+		const manager = SessionManager.create(dir.path(), dir.path(), storage);
+		try {
+			const jobs = new AsyncJobManager({ onJobComplete: () => {} });
+			const parent = makeParentSession(Settings.isolated(), {
+				cwd: dir.path(),
+				getSessionId: () => manager.getSessionId(),
+				getSessionFile: () => manager.getSessionFile() ?? null,
+				sessionManager: manager,
+				asyncJobManager: jobs,
+			});
+			vi.spyOn(executorModule, "runSubprocess").mockImplementation(async options => {
+				const childFile = path.resolve(options.artifactsDir!, `${options.id}.jsonl`);
+				await options.sessionStorage?.writeText(
+					childFile,
+					`${JSON.stringify({ type: "session", id: options.id, cwd: dir.path() })}\n` +
+						`${JSON.stringify({ type: "session_init", id: "init", systemPrompt: ["worker"] })}\n`,
+				);
+				AgentRegistry.global().register({
+					id: options.id,
+					displayName: options.id,
+					kind: "sub",
+					parentId: options.parentAgentId,
+					session: null,
+					sessionFile: childFile,
+					sessionStorage: options.sessionStorage,
+					status: "parked",
+				});
+				return {
+					index: options.index,
+					id: options.id,
+					agent: options.agent.name,
+					agentSource: options.agent.source,
+					task: options.task,
+					assignment: options.assignment,
+					description: options.description,
+					exitCode: 0,
+					output: "done",
+					stderr: "",
+					truncated: false,
+					durationMs: 1,
+					tokens: 1,
+					requests: 0,
+				} as SingleResult;
+			});
+
+			const { id } = await VibeSessionRegistry.global().spawn(parent, {
+				cli: "code",
+				name: "Worker",
+				prompt: "work",
+			});
+			await jobs.waitForAll();
+
+			VibeSessionRegistry.resetGlobalForTests();
+			AgentRegistry.resetGlobalForTests();
+			const restored = VibeSessionRegistry.global();
+			expect(await restored.rehydrate(parent)).toBe(1);
+			expect(AgentRegistry.global().get(id)?.status).toBe("parked");
+
+			AgentRegistry.resetGlobalForTests();
+			await restored.kill(parent, id);
+			expect(AgentRegistry.global().get(id)?.status).toBe("aborted");
+
+			VibeSessionRegistry.resetGlobalForTests();
+			AgentRegistry.resetGlobalForTests();
+			expect(await VibeSessionRegistry.global().rehydrate(parent)).toBe(0);
+			expect(AgentRegistry.global().get(id)?.status).toBe("aborted");
+		} finally {
+			await manager.close();
+		}
 	});
 
 	it("keeps only [A-Za-z0-9_-] from a custom worker name", async () => {

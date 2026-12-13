@@ -121,6 +121,7 @@ describe("tool block viewport allocation", () => {
 			rows: () => ({ rows: anchoredRows("\x1bPq~\x1b\\", 4), columns: 8, state: "image" }),
 			cell: () => ({ w: 10, h: 20 }),
 			cellsSupported: () => false,
+			rasterCell: () => ({ w: 10, h: 20 }),
 		};
 		const call = expanded("bash", { command: "echo hi" }, lines("out", 30), true);
 
@@ -147,6 +148,7 @@ describe("tool block viewport allocation", () => {
 				return { rows: [request.fallback, RESERVED_ROW, RESERVED_ROW], columns: 8, state: "fallback" };
 			},
 			cell: () => ({ w: 10, h: 20 }),
+			rasterCell: () => ({ w: 10, h: 20 }),
 			cellsSupported: () => false,
 		};
 		const call = expanded("bash", { command: "x" }, lines("out", 30), true);

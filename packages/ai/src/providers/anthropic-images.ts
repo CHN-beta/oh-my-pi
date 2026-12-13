@@ -10,7 +10,7 @@ import {
 	type Message,
 	type Model,
 	messageImageBlocks,
-	type TextContent,
+	type UserContentBlock,
 } from "../types";
 
 const ANTHROPIC_MANY_IMAGE_THRESHOLD = 20;
@@ -174,28 +174,27 @@ async function resizeAnthropicImageBlock(block: ImageContent, caps: AnthropicIma
 	}
 }
 
-async function resizeAnthropicImageContent<T extends { type: string }>(
-	content: T[],
+async function resizeAnthropicImageContent(
+	content: UserContentBlock[],
 	state: { resized: number },
 	limit: ResizeLimiter,
 	caps: AnthropicImageCaps,
-): Promise<T[]> {
+): Promise<UserContentBlock[]> {
 	let changed = false;
 	const cache = anthropicImageResizeCache(caps);
 	const next = await Promise.all(
 		content.map(async block => {
 			if (block.type !== "image") return block;
-			const imageBlock = block as unknown as ImageContent;
-			let resized = cache.get(imageBlock);
+			let resized = cache.get(block);
 			if (resized === undefined) {
-				resized = await limit(() => resizeAnthropicImageBlock(imageBlock, caps));
-				cache.set(imageBlock, resized);
+				resized = await limit(() => resizeAnthropicImageBlock(block, caps));
+				cache.set(block, resized);
 			}
-			if (resized !== imageBlock) {
+			if (resized !== block) {
 				changed = true;
 				state.resized++;
 			}
-			return resized as unknown as T;
+			return resized;
 		}),
 	);
 	return changed ? next : content;

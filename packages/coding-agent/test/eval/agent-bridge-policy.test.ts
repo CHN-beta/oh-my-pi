@@ -88,7 +88,6 @@ function makeSession(options: SessionOptions = {}): ToolSession {
 	const settings =
 		options.settings ??
 		Settings.isolated({
-			"async.enabled": false,
 			"task.isolation.enabled": false,
 			"task.enableLsp": true,
 			"task.perCallModel": "on",
@@ -257,7 +256,6 @@ describe("runEvalAgent", () => {
 				{
 					session: makeSession({
 						settings: Settings.isolated({
-							"async.enabled": false,
 							"task.isolation.enabled": false,
 							"task.maxRecursionDepth": 0,
 						}),
@@ -272,7 +270,6 @@ describe("runEvalAgent", () => {
 				session: makeSession({
 					depth: 3,
 					settings: Settings.isolated({
-						"async.enabled": false,
 						"task.isolation.enabled": false,
 						"task.maxRecursionDepth": -1,
 					}),
@@ -310,7 +307,6 @@ describe("runEvalAgent", () => {
 			activeModel: "p/current",
 			modelString: "p/fallback",
 			settings: Settings.isolated({
-				"async.enabled": false,
 				"task.isolation.enabled": false,
 				"task.enableLsp": true,
 				// Default task.maxRecursionDepth is 2, which would now (correctly)
@@ -510,6 +506,7 @@ describe("runEvalAgent", () => {
 				keepAlive: options.keepAlive !== false,
 				isolated: options.worktree !== undefined,
 				agentIdleTtlMs: 0,
+				maxIdleAgents: 0,
 				reviveSession: null,
 			});
 			return singleResult(options);
@@ -1155,7 +1152,6 @@ describe("runEvalAgent isolation", () => {
 	function isolatedSession(overrides: Partial<Parameters<typeof Settings.isolated>[0]> = {}): ToolSession {
 		return makeSession({
 			settings: Settings.isolated({
-				"async.enabled": false,
 				"task.isolation.enabled": true,
 				"task.isolation.merge": "patch",
 				...overrides,
@@ -1395,7 +1391,7 @@ describe("runEvalAgent isolation", () => {
 				},
 				{ session: isolatedSession() },
 			),
-		).rejects.toThrow(/isolated apply failed.*Patch apply failed.*Saved captured patch to \/artifacts\//s);
+		).rejects.toThrow(/isolated apply failed.*Patch apply failed.*Captured patch preserved at \/artifacts\//s);
 	});
 
 	it("surfaces the preserved patch path when branch-mode transfer fails before merge runs", async () => {
@@ -1412,7 +1408,7 @@ describe("runEvalAgent isolation", () => {
 
 		const session = isolatedSession({ "task.isolation.merge": "branch" });
 		await expect(runEvalAgentAndWait({ prompt: "scout", isolated: true }, { session })).rejects.toThrow(
-			/Merge failed.*garbage at end of loose object.*Saved captured patch to \/artifacts\//s,
+			/Merge failed.*garbage at end of loose object.*Captured patch preserved at \/artifacts\//s,
 		);
 		expect(mergeSpy).not.toHaveBeenCalled();
 	});
@@ -1435,7 +1431,7 @@ describe("runEvalAgent isolation", () => {
 
 		const session = isolatedSession({ "task.isolation.merge": "branch" });
 		await expect(runEvalAgentAndWait({ prompt: "scout", isolated: true }, { session })).rejects.toThrow(
-			/isolated apply failed.*Branch merge failed.*Saved captured branch as omp\/task\//s,
+			/isolated apply failed.*Branch merge failed.*Captured branch preserved as omp\/task\//s,
 		);
 	});
 
@@ -1598,7 +1594,7 @@ describe("runEvalAgent isolation", () => {
 		// The headline fix: a 0-byte root patch is not reported as "changes
 		// captured at …"; the nested file that holds the work is named instead.
 		expect(result.text).toContain(
-			"Isolation: modifications saved across 1 nested repository (apply=false); not applied.",
+			"Isolation: changes captured for 1 nested repository (apply=false). Not applied.",
 		);
 		expect(result.text).toContain(`- nested repository patch: \`${nestedPatchPath}\``);
 		expect(result.text).not.toContain("changes captured at");
