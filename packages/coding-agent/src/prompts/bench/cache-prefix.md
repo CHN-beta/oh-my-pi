@@ -1,3 +1,3 @@
 {{prefix}}
 
-Benchmark namespace for prompt caching: {{namespace}}.
+Prompt-cache benchmark namespace: {{namespace}}.

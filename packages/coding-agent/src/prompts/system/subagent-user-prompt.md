@@ -1,3 +1,3 @@
-Carry out the assignment thoroughly:
+Complete assignment thoroughly:
 
 {{assignment}}

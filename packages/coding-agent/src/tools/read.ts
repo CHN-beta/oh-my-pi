@@ -954,7 +954,7 @@ function isMediaQuestionTarget(readPath: string): boolean {
 const MAX_IMAGE_SIZE = MAX_IMAGE_INPUT_BYTES;
 
 const readSchema = type({
-	path: type("string").describe("Filesystem path, internal URI, or URL with optional inline selectors."),
+	path: type("string").describe("Local path, internal URI, or URL; selectors inline."),
 });
 
 export type ReadToolInput = typeof readSchema.infer;

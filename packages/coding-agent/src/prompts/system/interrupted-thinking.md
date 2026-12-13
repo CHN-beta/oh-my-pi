@@ -1,4 +1,4 @@
-You were mid-thought when interrupted:
+You were saying this but I interrupted you:
 ```
 {{reasoning}}
 ```

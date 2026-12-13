@@ -78,7 +78,7 @@ const INVALID_ASK_ERROR = "Error: ask takes one `html` string holding a <form>."
 const TIMEOUT_DETECTION_TOLERANCE_MS = 1_000;
 
 const askSchema = arkType({
-	html: arkType("string").describe("single HTML <form>"),
+	html: arkType("string").describe("one HTML <form>"),
 });
 
 export type AskParams = typeof askSchema.infer;
@@ -488,7 +488,7 @@ export class AskTool implements AgentTool<typeof askSchema, AskToolDetails> {
 	readonly name = "ask";
 	readonly approval = "read" as const;
 	readonly label = "Ask";
-	readonly summary = "Prompt the user to complete a form";
+	readonly summary = "Ask the user to fill in a form";
 	readonly parameters = askSchema;
 	readonly strict = true;
 	// Raw args reach execute() on schema failure, so a bare string or a legacy `questions` list still asks.

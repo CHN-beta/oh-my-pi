@@ -1,1 +1,1 @@
-mcp://<uri>: fetch an MCP resource.
+mcp://<uri>: MCP resource.

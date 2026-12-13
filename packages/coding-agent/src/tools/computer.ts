@@ -101,22 +101,22 @@ const getComputerParamsSchema: () => ComputerParamsSchema = once(() =>
 	type({
 		action: "'run'",
 		"code?": type("string").describe(
-			"JavaScript run inside the persistent computer session; top-level await supported; `desktop`, `wait`, `assert` in scope",
+			"JavaScript executed in the persistent computer session; top-level await allowed; `desktop`, `wait`, `assert` in scope",
 		),
-		"fn?": type("string").describe("serialized function accepting the computer run scope and positional args"),
-		"args?": type("unknown[]").describe("positional arguments for fn"),
+		"fn?": type("string").describe("serialized function receiving the computer run scope and positional args"),
+		"args?": type("unknown[]").describe("positional function arguments"),
 		"read_only?": type("boolean").describe(
-			"true = desktop inspection only: permits screenshots and ax reads while blocking desktop input/mutations",
+			"true = desktop inspection only: screenshots and ax reads allowed, desktop input/mutation blocked",
 		),
-		"timeout?": type("number").describe("execution budget in seconds"),
+		"timeout?": type("number").describe("run budget in seconds"),
 		"+": "reject",
 	})
 		.or({
 			action: "'call'",
 			chain: type({ method: "string", args: "unknown[]" })
 				.array()
-				.describe("desktop helper call allowing at most one window/element handle hop"),
-			"timeout?": type("number").describe("execution budget in seconds"),
+				.describe("desktop helper invocation with at most one window/element handle hop"),
+			"timeout?": type("number").describe("run budget in seconds"),
 			"+": "reject",
 		})
 		.or({

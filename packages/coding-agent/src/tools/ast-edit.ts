@@ -36,17 +36,17 @@ import { ToolError } from "./tool-errors";
 import { toolResult } from "./tool-result";
 
 const astEditOpSchema = type({
-	pat: type("string").describe("AST pattern"),
-	out: type("string").describe("substitution template"),
+	pat: type("string").describe("ast pattern"),
+	out: type("string").describe("replacement template"),
 });
 
 const astEditSchema = type({
-	ops: astEditOpSchema.array().atLeastLength(1).describe("rewrite operations"),
+	ops: astEditOpSchema.array().atLeastLength(1).describe("rewrite ops"),
 	paths: type("string")
-		.describe("target file, directory, glob, or internal URL to rewrite")
+		.describe("file, directory, glob, or internal URL to rewrite")
 		.array()
 		.atLeastLength(1)
-		.describe("target files, directories, globs, or internal URLs to rewrite"),
+		.describe("files, directories, globs, or internal URLs to rewrite"),
 });
 
 interface AstEditCallOptions {
@@ -199,7 +199,7 @@ export class AstEditTool implements AgentTool<typeof astEditSchema, AstEditToolD
 		return lines;
 	};
 	readonly label = "AST Edit";
-	readonly summary = "Apply AST-based code rewrites (SHOULD be favored for codemods)";
+	readonly summary = "Perform AST-aware code edits (SHOULD be preferred for codemods)";
 	readonly description: string;
 	readonly parameters = astEditSchema;
 	readonly strict = true;

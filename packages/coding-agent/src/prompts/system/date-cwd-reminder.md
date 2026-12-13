@@ -1,3 +1,3 @@
 <system-reminder>
-Current time: {{date}}; working directory: '{{cwd}}'. Omit repeating this in your response.
+Current time: {{date}}; current working directory: '{{cwd}}'. Do not repeat this information in your reply.
 </system-reminder>

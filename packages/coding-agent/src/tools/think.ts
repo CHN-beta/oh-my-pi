@@ -36,17 +36,17 @@ export function supportsExternalThinking(model: Model | null | undefined): boole
 }
 
 const thinkSchema = type({
-	thoughts: type("string").describe("internal scratchpad; hidden from the user"),
+	thoughts: type("string").describe("private scratchpad; not shown to user"),
 	"+": "reject",
-}).describe("internal scratchpad; hidden from the user");
+}).describe("private scratchpad; not shown to user");
 
 /** Records private scratchpad thoughts while native model reasoning is disabled. */
 export class ThinkTool implements AgentTool<typeof thinkSchema, { recorded: true }> {
 	readonly name = "think";
 	readonly approval = "read" as const;
 	readonly label = "Think";
-	readonly summary = "Jot down private scratchpad thoughts";
-	readonly description = "internal scratchpad; hidden from the user";
+	readonly summary = "Record private scratchpad thoughts";
+	readonly description = "private scratchpad; not shown to user";
 	readonly parameters = thinkSchema;
 	readonly strict = true;
 	readonly intent = "omit" as const;

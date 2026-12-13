@@ -1,3 +1,3 @@
 <system-notice>
-Deep multi-step reasoning: analyze the problem thoroughly before answering.
+Multi-step reasoning: think carefully through the problem before responding.
 </system-notice>

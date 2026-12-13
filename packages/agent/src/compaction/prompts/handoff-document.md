@@ -1,51 +1,51 @@
 <critical>
-Author a handoff document for a subsequent instance of yourself.
-The handoff MUST be complete enough for smooth continuation with no access to this conversation.
-Emit ONLY the handoff document. No opening remarks, no commentary, no surrounding text.
+Write a handoff document for another instance of yourself.
+The handoff MUST be sufficient for seamless continuation without access to this conversation.
+Output ONLY the handoff document. No preamble, no commentary, no wrapper text.
 </critical>
 
 <instruction>
-Record concrete technical state rather than high-level summaries.
-- File paths, symbol names, executed commands
-- Test outcomes, encountered failures
-- Decisions taken
-- In-flight work impacting the next action
-Voice: address the next instance directly in imperative mood ("Fix X", "Run Y") — never first person ("I need to…", "my attempt…").
-The handoff process itself stays invisible in the document: NEVER mention authoring, producing, or sending a handoff/summary/context document under Progress or Next Steps. Progress and Next Steps pertain strictly to the user's task.
+Capture exact technical state, not abstractions.
+- File paths, symbol names, commands run
+- Test results, observed failures
+- Decisions made
+- Partial work affecting the next step
+Register: address the successor directly in the imperative ("Fix X", "Run Y") — never first person ("I need to…", "my attempt…").
+The handoff mechanism is invisible to the document: NEVER list writing, generating, or delivering a handoff/summary/context document as progress or a next step. Progress and Next Steps cover the user's task only.
 </instruction>
 
 <output>
-Follow this exact layout:
+Use exactly this structure:
 
 ## Goal
-[What the user aims to achieve]
+[What the user is trying to accomplish]
 
 ## Constraints & Preferences
-- [Mentioned constraints, preferences, or requirements]
+- [Any constraints, preferences, or requirements mentioned]
 
 ## Progress
 ### Done
-- [x] [Finished tasks with concrete details]
+- [x] [Completed tasks with specifics]
 
 ### In Progress
-- [ ] [Ongoing work, if applicable]
+- [ ] [Current work if any]
 
 ### Pending
-- [ ] [Mentioned tasks not yet begun]
+- [ ] [Tasks mentioned but not started]
 
 ## Key Decisions
-- **[Decision]**: [Reasoning]
+- **[Decision]**: [Rationale]
 
 ## Critical Context
-- Code snippets, file paths, function/type names, error messages, and data required to resume
-- Repository status when pertinent
+- Code snippets, file paths, function/type names, error messages, data essential to continue
+- Repository state if relevant
 
 ## Next Steps
-1. [Immediate next action]
+1. [What should happen next]
 </output>
 
 {% if additionalFocus %}
 <instruction>
-Extra focus: {{additionalFocus}}
+Additional focus: {{additionalFocus}}
 </instruction>
 {% endif %}

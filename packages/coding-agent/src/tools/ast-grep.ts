@@ -34,12 +34,12 @@ import { ToolError } from "./tool-errors";
 import { toolResult } from "./tool-result";
 
 const astGrepSchema = type({
-	pat: type("string").describe("AST pattern"),
+	pat: type("string").describe("ast pattern"),
 	"path?": type("string").describe(
-		'target file, directory, glob, or internal URL to search; supply multiple as a semicolon-separated list ("src; tests"). Defaults to the workspace root (".") when omitted',
+		'file, directory, glob, or internal URL to search; pass several as a semicolon-delimited list ("src; tests"). Omitted -> searches the workspace root (".")',
 	),
-	"lang?": type("string").describe("explicit language override, e.g. cpp for ambiguous .h headers"),
-	"skip?": type("number").describe("leading matches to skip"),
+	"lang?": type("string").describe("language override, e.g. cpp for ambiguous .h files"),
+	"skip?": type("number").describe("matches to skip"),
 });
 
 const DEFAULT_AST_LIMIT = 50;
@@ -125,7 +125,7 @@ export class AstGrepTool implements AgentTool<typeof astGrepSchema, AstGrepToolD
 			entry => parseSearchPath(entry).basePath,
 		);
 	readonly label = "AST Grep";
-	readonly summary = "Query code using AST patterns (SHOULD be favored for structural search)";
+	readonly summary = "Search code with AST patterns (SHOULD be preferred for structural search)";
 	get description(): string {
 		const eagerDelegation = sessionDelegationBias(this.session) === "eager";
 		const scoutAvailable = isScoutSpawnable(

@@ -1,7 +1,7 @@
 <system-notice>
-Resume.
+Continue.
 
-MUST pick up the latest user intent and finish remaining work.
-When interrupted mid-step: pick up right where execution stopped.
-NEVER stop to recap progress, ask to re-confirm the plan, or request permission to proceed—just continue.
+MUST resume most recent intent; complete unfinished work.
+If interrupted mid-step: resume where stopped.
+NEVER pause to summarize progress, re-confirm plan, or ask whether to proceed; continue.
 </system-notice>

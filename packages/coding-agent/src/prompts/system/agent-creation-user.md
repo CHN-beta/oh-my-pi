@@ -1,6 +1,6 @@
-Requested custom agent:
+Custom agent request:
 
 {{request}}
 
-MUST emit solely the JSON object specified by the system instructions.
-NEVER wrap output in markdown code fences.
+MUST return only JSON object required by system instructions.
+NEVER include markdown fences.

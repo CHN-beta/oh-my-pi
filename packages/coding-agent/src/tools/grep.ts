@@ -601,7 +601,7 @@ export class GrepTool implements AgentTool<typeof searchSchema, GrepToolDetails>
 	};
 	readonly label = "Grep";
 	readonly loadMode = "discoverable";
-	readonly summary = "Find regex matches across file contents";
+	readonly summary = "Search file contents by regex";
 	get description(): string {
 		const hasFind = findHintVisible(this.session);
 		const eagerDelegation = sessionDelegationBias(this.session) === "eager";

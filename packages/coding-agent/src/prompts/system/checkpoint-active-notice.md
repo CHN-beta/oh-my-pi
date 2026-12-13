@@ -1,5 +1,5 @@
 <system-notice>
-An exploration checkpoint is currently active.
-- MUST call `rewind` with your findings once exploration finishes.
-- MUST call `rewind` prior to yielding.
+Exploration checkpoint active.
+- MUST `rewind` with findings once exploration is done.
+- MUST `rewind` before yielding.
 </system-notice>

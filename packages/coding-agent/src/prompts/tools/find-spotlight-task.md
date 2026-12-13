@@ -1,3 +1,3 @@
-Locate the repository source files that implement the behavior described below.
+Find the source files in this repository that implement the following.
 
 {{query}}

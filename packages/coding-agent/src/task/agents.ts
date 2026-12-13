@@ -49,7 +49,7 @@ const EMBEDDED_AGENT_DEFS: EmbeddedAgentDef[] = [
 		fileName: "task.md",
 		frontmatter: {
 			name: "task",
-			description: "Versatile subagent equipped with full capabilities for delegated multi-step work",
+			description: "General-purpose subagent with full capabilities for delegated multi-step tasks",
 			spawns: "*",
 			model: "@task",
 			thinkingLevel: AUTO_THINKING,
@@ -64,7 +64,7 @@ const EMBEDDED_AGENT_DEFS: EmbeddedAgentDef[] = [
 		fileName: "sonic.md",
 		frontmatter: {
 			name: "sonic",
-			description: "Lightweight-reasoning agent restricted solely to mechanical edits or data gathering",
+			description: "Low-reasoning agent for strictly mechanical updates or data collection only",
 			model: "@smol",
 			thinkingLevel: Effort.Medium,
 		},

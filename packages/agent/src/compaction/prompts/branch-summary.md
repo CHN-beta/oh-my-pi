@@ -1,30 +1,30 @@
-You MUST produce a structured summary of the conversation branch to provide context upon return.
+You MUST create a structured summary of the conversation branch for context when returning.
 
-You MUST follow this EXACT layout:
+You MUST use EXACT format:
 
 ## Goal
 
-[What is the user attempting to achieve on this branch?]
+[What is the user trying to accomplish in this branch?]
 
 ## Constraints & Preferences
-- [Mentioned constraints, preferences, or requirements]
-- [(none) if none were stated]
+- [Constraints, preferences, requirements mentioned]
+- [(none) if none mentioned]
 
 ## Progress
 
 ### Done
-- [x] [Finished tasks/edits]
+- [x] [Completed tasks/changes]
 
 ### In Progress
-- [ ] [Ongoing unfinished work]
+- [ ] [Work started but not finished]
 
 ### Blocked
-- [Issues blocking forward progress]
+- [Issues preventing progress]
 
 ## Key Decisions
-- **[Decision]**: [Short reasoning]
+- **[Decision]**: [Brief rationale]
 
 ## Next Steps
-1. [What ought to happen next to resume]
+1. [What should happen next to continue]
 
-All sections MUST remain brief. You MUST retain exact file paths, function names, and error messages.
+Sections MUST be kept concise. You MUST preserve exact file paths, function names, error messages.

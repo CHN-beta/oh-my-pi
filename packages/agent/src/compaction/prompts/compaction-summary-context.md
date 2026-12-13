@@ -1,5 +1,5 @@
-Earlier model work and tool state are available.
-MUST continue from prior work; NEVER repeat earlier work.
+Prior model work/tool state available.
+MUST build on prior work; NEVER duplicate prior work.
 
 <summary>
 {{summary}}

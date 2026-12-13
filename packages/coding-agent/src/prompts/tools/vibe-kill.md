@@ -1,3 +1,3 @@
-Stops a worker session: cancels any active turn and discards the session. Further messages cannot be sent; its transcript stays available at `history://<id>`.
+Terminates worker session: aborts in-flight turn, if any; discards session. Conversation cannot continue; transcript remains readable at `history://<id>`.
 
-Terminate stalled, looping, or finished-workstream sessions to clear dead weight and keep the roster clean.
+Kill stuck, looping, or completed-workstream sessions. Free dead weight → legible roster.

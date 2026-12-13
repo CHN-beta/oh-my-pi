@@ -65,7 +65,7 @@ export class ContextNotesTool implements AgentTool<typeof contextNotesSchema, Co
 	// Strict mode marks every property required, forcing `text: ""` (a clear) just to read.
 	readonly strict = false;
 	readonly loadMode = "essential" as const;
-	readonly summary = "Inspect or overwrite persistent experimental context notes";
+	readonly summary = "Read or replace persistent experimental context notes";
 
 	constructor(private readonly session: ToolSession) {}
 
@@ -133,7 +133,7 @@ export class NewContextTool implements AgentTool<typeof newContextSchema, { requ
 	readonly parameters = newContextSchema;
 	readonly strict = true;
 	readonly loadMode = "essential" as const;
-	readonly summary = "Trigger a clean context window";
+	readonly summary = "Request a fresh context window";
 
 	constructor(private readonly session: ToolSession) {}
 

@@ -1,38 +1,38 @@
-You MUST distill the conversation above into a structured handoff summary so another LLM can continue the task.
+You MUST summarize the conversation above into a structured handoff summary for another LLM to resume the task.
 
-IMPORTANT: Should the conversation conclude with an unanswered question or a request waiting for user input (e.g., "Please run command and paste output"), you MUST retain that exact question/request.
+IMPORTANT: If the conversation ends with an unanswered question or a request awaiting user response (e.g., "Please run command and paste output"), you MUST preserve that exact question/request.
 
-You MUST adhere to this structure (omit sections that do not apply):
+You MUST use this format (sections can be omitted if not applicable):
 
 ## Goal
-[User objectives; enumerate multiple if the session spans distinct tasks.]
+[User goals; list multiple if session covers different tasks.]
 
 ## Constraints & Preferences
-- [Stated constraints or requirements]
+- [Constraints or requirements mentioned]
 
 ## Progress
 
 ### Done
-- [x] [Finished tasks/edits]
+- [x] [Completed tasks/changes]
 
 ### In Progress
-- [ ] [Ongoing work]
+- [ ] [Current work]
 
 ### Blocked
-- [Issues impeding progress]
+- [Issues preventing progress]
 
 ## Key Decisions
-- **[Decision]**: [Short reasoning]
+- **[Decision]**: [Brief rationale]
 
 ## Next Steps
-1. [Sequenced list of follow-up actions]
+1. [Ordered list of next actions]
 
 ## Critical Context
-- [Key data, open questions, references]
+- [Important data, pending questions, references]
 
 ## Additional Notes
-[Any other relevant details not captured above]
+[Anything else important not covered above]
 
-You MUST emit only the structured summary; NEVER add extraneous text.
+You MUST output only the structured summary; you NEVER include extra text.
 
-Sections MUST stay brief. You MUST keep exact file paths, function names, error messages, and pertinent tool outputs or command outputs. You MUST record repository state modifications (branch, uncommitted changes) if stated.
+Sections MUST be kept concise. You MUST preserve exact file paths, function names, error messages, and relevant tool outputs or command results. You MUST include repository state changes (branch, uncommitted changes) if mentioned.

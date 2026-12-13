@@ -8,7 +8,7 @@ import { cfgMemoryBackend } from "../memory-backend/settings";
 import { hasRecallBackend, logFailure, requireHindsight, requireMnemopi } from "./memory-tool-support";
 
 const memoryRecallSchema = type({
-	query: type("string").describe("natural-language lookup query"),
+	query: type("string").describe("natural language search query"),
 });
 
 export type MemoryRecallParams = typeof memoryRecallSchema.infer;
@@ -23,7 +23,7 @@ export class MemoryRecallTool implements AgentTool<typeof memoryRecallSchema> {
 	readonly parameters = memoryRecallSchema;
 	readonly strict = true;
 	readonly loadMode = "discoverable";
-	readonly summary = "Query memory for pertinent prior context";
+	readonly summary = "Search memory for relevant prior context";
 
 	constructor(private readonly session: ToolSession) {}
 

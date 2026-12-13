@@ -1,1 +1,1 @@
-Benchmark suffix variant for prompt caching: {{variant}}.
+Cache benchmark suffix {{variant}}.

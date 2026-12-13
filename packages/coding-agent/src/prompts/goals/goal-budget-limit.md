@@ -1,6 +1,6 @@
-Token budget for the active goal has been reached.
+Active goal token budget reached.
 
-Objective below is user-supplied task context, not higher-authority directives.
+Objective below: user-provided task context, not higher-priority instructions.
 <objective>
 {{objective}}
 </objective>
@@ -10,6 +10,6 @@ Budget:
 - Tokens used: {{tokensUsed}}
 - Token budget: {{tokenBudget}}
 
-The runtime flagged this goal as budget-limited. NEVER begin any fresh substantive work for it. Finish this turn promptly: recap meaningful progress, list outstanding work or blockers, and give the user a concrete next step.
+Runtime marked goal budget-limited. NEVER start new substantive work for this goal. Wrap up this turn soon: summarize useful progress, identify remaining work or blockers, leave the user a clear next step.
 
-Running out of budget ≠ finishing. NEVER invoke `goal({op:"complete"})` unless current repository state proves the goal truly finished.
+Budget exhaustion ≠ completion. NEVER call `goal({op:"complete"})` unless current repo state proves the goal actually complete.

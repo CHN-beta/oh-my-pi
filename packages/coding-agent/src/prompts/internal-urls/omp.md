@@ -1,1 +1,1 @@
-omp://: built-in documentation; AVOID reading unless asked.
+omp://: harness docs, AVOID unless asked.

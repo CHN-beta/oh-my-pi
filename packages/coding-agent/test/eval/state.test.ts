@@ -131,6 +131,6 @@ describe("eval state registry", () => {
 			historyHasEval: true,
 		});
 		expect(resumeContext).toContain("were not restored");
-		expect(resumeContext).toContain("re-execute required setup");
+		expect(resumeContext).toContain("re-run required setup");
 	});
 });

@@ -1,1 +1,1 @@
-Output: surpassed available model context → truncated.
+Output: exceeded available model context → truncated.

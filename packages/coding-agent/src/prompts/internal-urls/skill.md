@@ -1,1 +1,1 @@
-skill://<name>: skill instructions; append `/<path>` to read a bundled file.
+skill://<name>: instructions; append /<path> for a file.

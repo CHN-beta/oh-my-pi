@@ -1,3 +1,3 @@
-Provide a thorough four-paragraph overview of {{topic}}.
+Write detailed four-paragraph explanation of {{topic}}.
 
-Formatting: write continuous prose paragraphs only, omitting headers, bullet lists, code blocks, and introductory remarks. Avoid wrapping up prematurely; keep elaborating up to the token limit. Return only the explanation itself.
+Form: plain paragraphs only; no headings, lists, code fences, preamble. Do not summarize early; explain until token limit. Output explanation only.

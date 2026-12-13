@@ -87,7 +87,7 @@ const yieldTypeSchema: Record<string, unknown> = {
 		},
 	],
 	description:
-		"Optional outcome type. A non-empty string array labels an incremental section; a string is terminal and, without data, finalizes the submitted sections.",
+		"Optional result type. A non-empty string array labels an incremental section; a string is terminal and, without data, finalizes the submitted sections.",
 };
 
 function isYieldType(value: unknown): value is string | string[] {
@@ -233,14 +233,14 @@ function wrapWorkPoolYieldParameters(items: readonly WorkPoolYieldItem[]): Recor
 	return {
 		type: "object",
 		additionalProperties: false,
-		description: "report one workpool item result",
+		description: "submit one workpool item outcome",
 		properties: {
 			key: {
 				enum: items.map(item => item.index),
-				description: "1-indexed workpool item index",
+				description: "1-based workpool item number",
 			},
-			data: { description: "Self-contained result and supporting evidence for this item" },
-			error: { type: "string", description: "Reason this item failed" },
+			data: { description: "Self-contained outcome and evidence for this item" },
+			error: { type: "string", description: "Failure reason for this item" },
 		},
 		required: ["key"],
 	};
@@ -284,11 +284,11 @@ function buildYieldParameters(dataSchema: Record<string, unknown>): Record<strin
 	return {
 		type: "object",
 		additionalProperties: false,
-		description: "report data or error",
+		description: "submit data or error",
 		properties: {
 			type: yieldTypeSchema,
 			data: dataSchema,
-			error: { type: "string", description: "Reason for failure; cannot be combined with data" },
+			error: { type: "string", description: "Failure reason; mutually exclusive with data" },
 		},
 		required: [],
 	};
@@ -377,8 +377,8 @@ export class YieldTool implements AgentTool<TSchema, YieldDetails> {
 
 			const schemaHint = formatSchema(normalizedSchema ?? session.outputSchema);
 			const schemaDescription = schemaError
-				? `Structured JSON output (provided output schema invalid; accepting arbitrary object): ${schemaError}`
-				: `Structured output conforming to the schema:\n${schemaHint}`;
+				? `Structured JSON output (output schema invalid; accepting unconstrained object): ${schemaError}`
+				: `Structured output matching the schema:\n${schemaHint}`;
 			let sanitizedSchema: Record<string, unknown> | undefined;
 			if (!schemaError && normalizedSchema !== undefined) {
 				const strictProbe = tryEnforceStrictSchema(normalizedSchema);
@@ -410,7 +410,7 @@ export class YieldTool implements AgentTool<TSchema, YieldDetails> {
 			} else {
 				this.#schemaStrict = false;
 				dataSchema = looseRecordSchema(
-					schemaError ? schemaDescription : "Structured JSON output (no schema provided)",
+					schemaError ? schemaDescription : "Structured JSON output (no schema specified)",
 				);
 			}
 			parameters = buildYieldParameters(dataSchema);
@@ -419,7 +419,7 @@ export class YieldTool implements AgentTool<TSchema, YieldDetails> {
 		} catch (err) {
 			const errorMsg = err instanceof Error ? err.message : String(err);
 			parameters = buildYieldParameters(
-				looseRecordSchema(`Structured JSON output (schema compilation failed: ${errorMsg})`),
+				looseRecordSchema(`Structured JSON output (schema processing failed: ${errorMsg})`),
 			);
 			validate = undefined;
 			normalizeData = undefined;

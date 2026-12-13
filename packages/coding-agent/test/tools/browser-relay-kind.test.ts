@@ -127,7 +127,7 @@ describe("browser prelude relay guidance", () => {
 			const session = sessionWith(settings);
 			const onRelay = (await resolveBrowserKind({ action: "open" }, session)).kind === "relay";
 			const guidance = createBrowserPrelude(session).guidance;
-			expect(guidance?.includes('`app: "auto"` for an isolated managed browser') ?? false).toBe(onRelay);
+			expect(guidance?.includes('`app: "auto"` for a throwaway managed browser') ?? false).toBe(onRelay);
 		}
 	});
 
@@ -149,13 +149,13 @@ describe("browser prelude relay guidance", () => {
 				settings: {},
 				env: { TERN_PANE_SOCKET: "/tmp/tern.sock", TERN_PANE: "1" },
 				kind: "tern",
-				says: "the built-in Tern picture-in-picture view instead",
+				says: "omp's own Tern picture-in-picture instead",
 			},
 			{
 				settings: {},
 				env: { CMUX_SOCKET_PATH: "/tmp/cmux.sock" },
 				kind: "cmux",
-				says: "the built-in cmux browser surface instead",
+				says: "omp's own cmux browser surface instead",
 			},
 		];
 		for (const { settings, env, kind, says } of cases) {
@@ -165,7 +165,7 @@ describe("browser prelude relay guidance", () => {
 			expect((await resolveBrowserKind({ action: "open", app: "auto" }, session)).kind).toBe(kind);
 			const guidance = createBrowserPrelude(session).guidance;
 			expect(guidance).toContain(says);
-			expect(guidance).not.toContain("isolated managed browser");
+			expect(guidance).not.toContain("throwaway");
 		}
 	});
 });

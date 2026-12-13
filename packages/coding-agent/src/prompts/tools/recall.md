@@ -1,6 +1,6 @@
-Query long-term memory and return raw matching entries ranked by relevance.
+Search long-term memory; return raw relevance-ranked matching entries.
 
-Call proactively before answering questions about earlier conversations, user preferences, project decisions, or subjects where historical context improves accuracy. When uncertain, recall first.
+Use proactively before questions about past conversations, user preferences, project decisions, or topics where prior context improves accuracy. When in doubt, recall first.
 
 `recall`: specific facts or entries. `reflect`: synthesized answer across many memories.
 

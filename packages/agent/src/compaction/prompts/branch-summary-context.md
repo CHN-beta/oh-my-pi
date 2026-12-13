@@ -1,4 +1,4 @@
-Summary upon returning from branch:
+Branch-return summary:
 
 <summary>
 {{summary}}

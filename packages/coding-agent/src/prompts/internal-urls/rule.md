@@ -1,1 +1,1 @@
-rule://<name>: rule details.
+rule://<name>: details.

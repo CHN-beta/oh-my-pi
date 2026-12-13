@@ -1,8 +1,8 @@
-Prompt the user with an HTML form; execution pauses until the user submits or cancels.
+Ask the user to fill in one HTML form; blocks until they submit or cancel.
 
-Use only for consequential tradeoffs that genuinely require user input.
-Normally act using codebase, config, docs, history, and existing conventions.
-When multiple reasonable options exist, choose the conservative/standard one, proceed, and state what you chose.
+Ask only for materially different tradeoffs the user must decide.
+Default: act using code/config/docs/history and conventions.
+Several viable choices: pick conservative/standard, proceed, state choice.
 
 <instruction>
 - `html`: one <form> of plain semantic HTML, rendered natively in the user's terminal.

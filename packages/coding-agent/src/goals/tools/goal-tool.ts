@@ -19,9 +19,9 @@ import { completionBudgetReport, remainingTokens } from "../runtime";
 import type { Goal, GoalToolDetails } from "../../tools/details/goal";
 
 const goalSchema = type({
-	op: type("'create' | 'get' | 'complete' | 'pause' | 'resume' | 'drop'").describe("goal action"),
-	"objective?": type("string").describe("goal target objective"),
-	"token_budget?": type("number.integer").describe("allocated token budget"),
+	op: type("'create' | 'get' | 'complete' | 'pause' | 'resume' | 'drop'").describe("goal operation"),
+	"objective?": type("string").describe("goal objective"),
+	"token_budget?": type("number.integer").describe("token budget"),
 });
 
 export type GoalToolInput = typeof goalSchema.infer;

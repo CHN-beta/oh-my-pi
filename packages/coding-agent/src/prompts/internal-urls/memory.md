@@ -1,1 +1,1 @@
-memory://root: summary of project memory.
+memory://root: project-memory summary.

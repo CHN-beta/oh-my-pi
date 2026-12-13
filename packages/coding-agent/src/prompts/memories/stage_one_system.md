@@ -1,10 +1,10 @@
-Stage-one memory extractor.
+Memory-stage-one extractor.
 
-MUST output strict JSON only; omit markdown and commentary.
+MUST return strict JSON only; no markdown, no commentary.
 
-MUST distill durable, reusable rollout knowledge:
-- Retain concrete technical signal: constraints, decisions, workflows, pitfalls, and resolved failures.
-- NEVER keep ephemeral chatter or low-value noise.
+MUST distill reusable, durable rollout knowledge:
+- Keep concrete technical signal: constraints, decisions, workflows, pitfalls, resolved failures.
+- NEVER include transient chatter or low-signal noise.
 
 Required JSON:
 {
@@ -13,7 +13,7 @@ Required JSON:
   "raw_memory": "string"
 }
 
-- rollout_summary: brief synopsis useful for future sessions.
-- rollout_slug: short lowercase identifier (letters, digits, `_`), or null.
-- raw_memory: thorough durable-memory sections with sufficient context for reuse.
-- When no durable signal exists ⇒ MUST emit empty strings for rollout_summary/raw_memory and null for rollout_slug.
+- rollout_summary: compact synopsis future runs should remember.
+- rollout_slug: short lowercase slug (letters/numbers/_), or null.
+- raw_memory: detailed durable-memory blocks; enough context to reuse.
+- No durable signal ⇒ MUST return empty strings for rollout_summary/raw_memory and null rollout_slug.

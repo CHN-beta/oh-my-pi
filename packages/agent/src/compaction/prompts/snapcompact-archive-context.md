@@ -1,3 +1,3 @@
-Prior snapcompact archive source text:
+Previous snapcompact archive source text:
 
 {{archiveText}}

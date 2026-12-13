@@ -1,4 +1,4 @@
-AST-based structural rewrites powered by ast-grep. Choose this for codemods where plain text replacement is error-prone. Mixed-language paths are supported: each file is parsed with its own language grammar, and a pattern modifies only files where it parses cleanly.
+Structural AST-aware rewrites via ast-grep. Use for codemods where text replace is unsafe. Mixed-language paths are fine: each file is parsed in its own language, and a pattern only rewrites files it parses in.
 
 - Metavariables in `pat` (`$A`, `$$$ARGS`) substitute into `out`.
 - **Patterns match AST structure, not text.** `$NAME` = one node; `$_` = unbound; `$$$NAME` = zero-or-more.
