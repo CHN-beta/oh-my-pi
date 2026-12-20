@@ -75,8 +75,8 @@ import { cfgTaskAgentAccountPools, cfgTaskAgentModelOverrides } from "../task/se
  * normal agent discovery (project `.omp/agents`, user `~/.omp/agent/agents`,
  * extension/plugin roots, then bundled), so a slot carries its own model,
  * prompt, tools and spawn policy. This fork ships no bundled
- * `doc`/`code`/`debug`/`design`/`math`/`exec` agents: define them locally (or
- * per project) and the six slots bind to whatever model each definition
+ * `doc`/`code`/`debug`/`arch`/`ui`/`math`/`exec` agents: define them locally (or
+ * per project) and the seven slots bind to whatever model each definition
  * selects. `task.agentModelOverrides[agentName]` and `modelRoles` still
  * override the definition's `model:`.
  */
@@ -84,7 +84,8 @@ export const VIBE_CLI_AGENT: Record<VibeCli, string> = {
 	doc: "doc",
 	code: "code",
 	debug: "debug",
-	design: "design",
+	arch: "arch",
+	ui: "ui",
 	math: "math",
 	exec: "exec",
 };

@@ -73,7 +73,7 @@ const lifecycleBase = {
 const LifecycleEvent = type({
 	...lifecycleBase,
 	action: "'spawn'",
-	cli: "'doc' | 'code' | 'debug' | 'design' | 'math' | 'exec'",
+	cli: "'doc' | 'code' | 'debug' | 'arch' | 'ui' | 'math' | 'exec'",
 	agent: "string",
 	childSessionFile: "string",
 	createdAt: "number",

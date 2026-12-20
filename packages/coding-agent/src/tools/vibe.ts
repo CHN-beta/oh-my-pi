@@ -2,7 +2,7 @@
  * Vibe mode tools — the director's entire non-read surface.
  *
  * Five thin tools over {@link VibeSessionRegistry}: spawn/send/wait/kill/list
- * persistent worker sessions ("doc"/"code"/"debug"/"design"/"math"/"exec" slots). Spawns and sends return
+ * persistent worker sessions ("doc"/"code"/"debug"/"arch"/"ui"/"math"/"exec" slots). Spawns and sends return
  * immediately; turn results self-deliver through the async job manager.
  */
 import { type } from "@oh-my-pi/omptype";
@@ -35,8 +35,8 @@ function vibeRegistry(session: ToolSession): VibeSessionRegistry {
 }
 
 const vibeSpawnSchema = type({
-	cli: type("'doc' | 'code' | 'debug' | 'design' | 'math' | 'exec'").describe(
-		"worker specialization: doc = prose writing, documentation, research, and language tasks; code = feature implementation, refactoring, and tests; debug = root-cause investigation, failure analysis, and code audit; design = system architecture, interface contracts, and frontend/UI design; math = derivations, formal proofs, and numerical reasoning; exec = operational tasks like inspecting git status/diff and committing, running shell commands, and mechanical file/repo edits",
+	cli: type("'doc' | 'code' | 'debug' | 'arch' | 'ui' | 'math' | 'exec'").describe(
+		"worker specialization: doc = prose writing, documentation, research, and language tasks; code = feature implementation, refactoring, and tests; debug = root-cause investigation, failure analysis, and code audit; arch = system architecture, interface contracts, data structures, and cross-module migration plans; ui = frontend UI/UX visual design, component structure, interaction states, and responsive layout; math = derivations, formal proofs, and numerical reasoning; exec = operational tasks like inspecting git status/diff and committing, running shell commands, and mechanical file/repo edits",
 	),
 	"name?": type("string <= 48").describe("optional session label; auto-generated if omitted"),
 	prompt: type("string > 0").describe("initial instruction; the worker begins with no prior context"),
@@ -107,7 +107,7 @@ export class VibeSpawnTool implements AgentTool<typeof vibeSpawnSchema, VibeTool
 	readonly name = "vibe_spawn";
 	readonly approval = "exec" as const;
 	readonly label = "Vibe Spawn";
-	readonly summary = "Launch a persistent doc/code/debug/design/math/exec worker session";
+	readonly summary = "Launch a persistent doc/code/debug/arch/ui/math/exec worker session";
 	readonly description = prompt.render(vibeSpawnDescription);
 	readonly parameters = vibeSpawnSchema;
 	readonly strict = true;

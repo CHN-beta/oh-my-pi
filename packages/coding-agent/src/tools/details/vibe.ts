@@ -88,4 +88,4 @@ export interface VibeWaitOutcome {
 }
 
 /** The worker specialization slots the director drives. */
-export type VibeCli = "doc" | "code" | "debug" | "design" | "math" | "exec";
+export type VibeCli = "doc" | "code" | "debug" | "arch" | "ui" | "math" | "exec";

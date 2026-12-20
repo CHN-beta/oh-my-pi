@@ -55,7 +55,8 @@ const DEFAULT_AGENTS = [
 	workerAgent("doc", ["@smol"]),
 	workerAgent("code", ["@task"]),
 	workerAgent("debug", ["provider/debug-model"]),
-	workerAgent("design", ["provider/design-model"]),
+	workerAgent("arch", ["provider/arch-model"]),
+	workerAgent("ui", ["provider/ui-model"]),
 	workerAgent("math", ["provider/math-model"]),
 	workerAgent("exec", ["provider/exec-model"]),
 ];

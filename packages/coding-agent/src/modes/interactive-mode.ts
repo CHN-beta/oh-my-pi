@@ -4540,7 +4540,7 @@ export class InteractiveMode implements InteractiveModeContext {
 			sessionManager: this.sessionManager,
 			asyncJobManager: this.session.asyncJobManager,
 			settings: this.session.settings,
-			// Worker agents (doc/code/debug/design/math/exec) are discovered like `task` agents, so a
+			// Worker agents (doc/code/debug/arch/ui/math/exec) are discovered like `task` agents, so a
 			// restored or switched-to session must resolve them against its own cwd,
 			// extension roots and session agents, not a launch-time snapshot.
 			cwd: this.sessionManager.getCwd(),

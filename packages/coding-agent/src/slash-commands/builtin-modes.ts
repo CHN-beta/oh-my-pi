@@ -360,7 +360,7 @@ export const BUILTIN_MODE_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 		name: "vibe",
 		icon: "wave",
 		description:
-			"Toggle vibe mode (direct persistent doc/code/debug/design/math/exec worker sessions; read-only toolset)",
+			"Toggle vibe mode (direct persistent doc/code/debug/arch/ui/math/exec worker sessions; read-only toolset)",
 		inlineHint: "[prompt]",
 		allowArgs: true,
 		getTuiAutocompleteDescription: runtime => {
