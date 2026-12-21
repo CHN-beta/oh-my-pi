@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import path from "node:path";
+import type { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import { unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
 import { createMockModel, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
 import { buildModel } from "@oh-my-pi/pi-catalog/build";
@@ -81,6 +82,7 @@ function session(
 		agentServiceTierOverrides?: Record<string, string>;
 		agentCompactionThresholdOverrides?: Record<string, AgentCompactionThresholdOverride>;
 		sessionAgents?: readonly AgentDefinition[];
+		thinkingLevel?: ThinkingLevel;
 	} = {},
 ): ToolSession {
 	return {
@@ -107,6 +109,7 @@ function session(
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		getSessionAgents: () => options.sessionAgents ?? [],
+		getThinkingLevel: () => options.thinkingLevel,
 		getPlanModeState: () => (options.planMode ? { enabled: true } : undefined),
 	} as unknown as ToolSession;
 }
@@ -416,7 +419,7 @@ describe("structured subagent primitive", () => {
 		const untagged: AgentDefinition = { ...AGENT, name: "m2", model: [selector], thinkingLevel: Effort.Medium };
 		const settings = Settings.isolated({ "task.maxEffort": "low", "task.isolation.enabled": false });
 		const parent = Object.assign(session({ settings, sessionAgents: [tagged, untagged] }), {
-			modelRegistry: { authStorage: {}, refresh: async () => {}, getAvailable: () => [model] },
+			modelRegistry: { authStorage: {}, awaitBackgroundRefresh: async () => {}, getAvailable: () => [model] },
 			getApiKey: async () => "test-key",
 		});
 		const create = vi.spyOn(sdkModule, "createAgentSession").mockImplementation(async () => {
@@ -458,11 +461,12 @@ describe("structured subagent primitive", () => {
 		}
 
 		expect(create.mock.calls.map(([options]) => options?.thinkingLevel)).toEqual([
-			Effort.Low,
+			Effort.High,
 			Effort.Low,
 			Effort.Low,
 		]);
-		expect(create.mock.calls[0]?.[0]?.thinkingLevelCeiling).toBe(Effort.Low);
+		expect(create.mock.calls[0]?.[0]?.thinkingLevelCeiling).toBeUndefined();
+		expect(create.mock.calls[1]?.[0]?.thinkingLevelCeiling).toBe(Effort.Low);
 	});
 	it("holds the parent on an inline child until it settles, but not on a detached one", async () => {
 		mockDiscovery();
@@ -1121,6 +1125,49 @@ describe("structured subagent primitive", () => {
 
 		expect(artifactsDirsFromRegistry()).toEqual([]);
 		await expect(fs.stat(artifactsDir ?? "")).rejects.toThrow();
+	});
+
+	it("keeps a parked agent's transcript in a temporary lease until its lifecycle releases it", async () => {
+		// `--no-session` runs lease a temp dir that also holds the child's transcript. The async job's
+		// cleanup used to delete it once the result was delivered, so a message to the parked agent
+		// failed to revive it (ENOENT on `<id>.jsonl`).
+		AgentRegistry.resetGlobalForTests();
+		AgentLifecycleManager.resetGlobalForTests();
+		try {
+			mockDiscovery();
+			let transcript = "";
+			vi.spyOn(executorModule, "runSubprocess").mockImplementation(async options => {
+				// What the executor does for a kept-alive child: transcript in the lease, then lifecycle adoption.
+				transcript = path.join(options.artifactsDir!, `${options.id}.jsonl`);
+				await Bun.write(transcript, "{}\n");
+				const ref = AgentRegistry.global().register({
+					id: options.id,
+					displayName: "worker",
+					kind: "sub",
+					session: null,
+					sessionFile: transcript,
+					status: "parked",
+				});
+				AgentLifecycleManager.global().adopt(options.id, { idleTtlMs: 0, onRelease: options.onRelease }, ref);
+				return { ...result(), id: options.id };
+			});
+			const retained: Array<() => Promise<void>> = [];
+
+			const settled = await runStructuredSubagent(
+				request({ detached: true, retainArtifacts: true, onArtifactsRetained: cleanup => retained.push(cleanup) }),
+			);
+			expect(retained).toHaveLength(1);
+			await retained[0]!();
+
+			expect(await Bun.file(transcript).exists()).toBe(true);
+			expect(artifactsDirsFromRegistry()).toContain(settled.artifactsDir);
+			expect(await AgentLifecycleManager.global().release(settled.result.id)).toBe(true);
+			await expect(fs.stat(settled.artifactsDir)).rejects.toThrow();
+			expect(artifactsDirsFromRegistry()).toEqual([]);
+		} finally {
+			await AgentLifecycleManager.global().dispose();
+			AgentRegistry.resetGlobalForTests();
+		}
 	});
 
 	it("reports a run that failed before yielding as unavailable, not schema-invalid", async () => {

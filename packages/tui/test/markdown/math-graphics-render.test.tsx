@@ -48,9 +48,9 @@ describe("md painter math graphics", () => {
 		expect(painted.rows.some(row => row.includes(KITTY_PLACEHOLDER))).toBe(true);
 		expect(painted.rows.some(row => isTranscriptImage(row))).toBe(true);
 
-		const seq = store.takeSequences();
-		expect(seq).toContain("\x1b_G");
-		expect(seq).toContain("U=1");
+		const { uploads, commands } = store.takeSequences("main", painted.rows);
+		expect(uploads).toContain("\x1b_G");
+		expect(commands).toContain("U=1");
 	});
 
 	it("holds streaming stable boundary before a pending math block", async () => {
